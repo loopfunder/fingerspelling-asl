@@ -1,0 +1,71 @@
+# Managed by the shared desk kit (strict pose-set publish allowlist for fingerspelling-asl).
+name: main
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Rebuild pose index and Word Speller bundle
+        run: node tools/build-speller-bundle.mjs
+
+      - name: Assemble the static site
+        if: ${{ !github.event.repository.private }}
+        run: |
+          set -euo pipefail
+          mkdir -p _site/tools/rig
+          cp -R index.html favicon.svg src vendor poses reviews.json shots thumbs renders docs use.txt _site/
+          if [ -f tools/rig/rig-spec.json ]; then cp tools/rig/rig-spec.json _site/tools/rig/rig-spec.json; fi
+          for extra in LICENSE LICENSE-ASSETS; do
+            if [ -e "$extra" ]; then cp -R "$extra" _site/; fi
+          done
+
+      - name: Build the pose remix catalogue
+        if: ${{ !github.event.repository.private }}
+        run: |
+          set -euo pipefail
+          node tools/remix/build-pose-catalog.mjs --site _site --out _site/catalog.json
+
+      - uses: actions/upload-pages-artifact@v3
+        if: ${{ !github.event.repository.private }}
+        with:
+          path: _site
+
+  deploy:
+    if: ${{ !github.event.repository.private }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - id: deployment
+        uses: actions/deploy-pages@v4

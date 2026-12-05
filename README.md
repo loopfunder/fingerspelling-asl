@@ -26,3 +26,16 @@ npm run serve   # Open http://localhost:8080/ to try the Word Speller
 - **Code** (`tools/`, `src/`, `test/`): Apache-2.0 (`LICENSE`)
 - **Pose data & built assets** (`poses/`, `desk/`): CC0-1.0 (`LICENSE-ASSETS`)
 - **Vendored Three.js** (`vendor/three.mjs`): MIT (`vendor/THREE-LICENSE`)
+
+## Use these poses
+
+Every built piece is CC0-1.0, free to use for anything with no conditions. To build with them:
+
+- Instructions for an agent or developer: https://loopfunder.github.io/fingerspelling-asl/use.txt
+- The catalogue of built poses (shared rig spec, pose JSON URLs, and SHA-256 hashes): https://loopfunder.github.io/fingerspelling-asl/catalog.json
+
+Rebuild the catalogue locally:
+
+```sh
+node tools/remix/build-pose-catalog.mjs --site _site --out catalog.json
+```

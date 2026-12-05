@@ -8,7 +8,8 @@
     "test": "node --test 'test/*.test.mjs'",
     "check": "node tools/desk-check/local.mjs",
     "jury": "node tools/desk-check/jury-readback.mjs",
-    "serve": "python3 -m http.server 8080"
+    "serve": "python3 -m http.server 8080",
+    "catalog": "node tools/remix/build-pose-catalog.mjs --site _site --out catalog.json"
   },
   "engines": {
     "node": ">=22.12.0"
