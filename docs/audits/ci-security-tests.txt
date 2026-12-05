@@ -4,113 +4,244 @@
 
 TAP version 13
 # Subtest: PR checks have explicit read-only permissions and do not persist credentials
-ok 1 - PR checks have explicit read-only permissions and do not persist credentials
+not ok 1 - PR checks have explicit read-only permissions and do not persist credentials
   ---
-  duration_ms: 1.544583
+  duration_ms: 1.069958
   type: 'test'
+  location: '/Users/miguel/loopfunder/outputs/targeted-audits-2026-12-05/security/work/fingerspelling-asl/test/ci-security.test.mjs:4:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /permissions:(?:\s*\{\}|\s*\n\s+contents: read)/. Input:
+    
+    'name: rebuild-speller\n' +
+      '\n' +
+      'on:\n' +
+      '  push:\n' +
+      '    branches: [main]\n' +
+      '    paths:\n' +
+      "      - 'poses/*/pose.json'\n" +
+      "      - 'poses/*/part.json'\n" +
+      '  workflow_dispatch:\n' +
+      '\n' +
+      'permissions:\n' +
+      '  contents: write\n' +
+      '\n' +
+      'concurrency:\n' +
+      '  group: rebuild-speller\n' +
+      '  cancel-in-progress: false\n' +
+      '\n' +
+      'jobs:\n' +
+      '  rebuild-speller:\n' +
+      '    name: rebuild-speller\n' +
+      '    runs-on: ubuntu-latest\n' +
+      '    timeout-minutes: 10\n' +
+      '    steps:\n' +
+      '      - uses: actions/checkout@v4\n' +
+      '        with:\n' +
+      '          ref: main\n' +
+      '\n' +
+      '      - uses: actions/setup-node@v4\n' +
+      '        with:\n' +
+      '          node-version: 22\n' +
+      '\n' +
+      '      - name: Rebuild pose index and Word Speller bundle\n' +
+      '        run: node tools/build-speller-bundle.mjs\n' +
+      '\n' +
+      '      - name: Run verification suite\n' +
+      '        run: npm test\n' +
+      '\n' +
+      '      - name: Commit updated manifest and speller bundle\n' +
+      '        run: |\n' +
+      '          set -euo pipefail\n' +
+      '          git config user.name "github-actions[bot]"\n' +
+      '          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"\n' +
+      '          git add poses/index.json poses/speller-bundle.json\n' +
+      '          if ! git diff --cached --quiet; then\n' +
+      '            git commit -m "chore: rebuild speller bundle and pose index [skip ci]"\n' +
+      '            git push origin HEAD:main\n' +
+      '          fi\n'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: |-
+    name: rebuild-speller
+    
+    on:
+      push:
+        branches: [main]
+        paths:
+          - 'poses/*/pose.json'
+          - 'poses/*/part.json'
+      workflow_dispatch:
+    
+    permissions:
+      contents: write
+    
+    concurrency:
+      group: rebuild-speller
+      cancel-in-progress: false
+    
+    jobs:
+      rebuild-speller:
+        name: rebuild-speller
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+          - uses: actions/checkout@v4
+            with:
+              ref: main
+    
+          - uses: actions/setup-node@v4
+            with:
+              node-version: 22
+    
+          - name: Rebuild pose index and Word Speller bundle
+            run: node tools/build-speller-bundle.mjs
+    
+          - name: Run verification suite
+            run: npm test
+    
+          - name: Commit updated manifest and speller bundle
+            run: |
+              set -euo pipefail
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add poses/index.json poses/speller-bundle.json
+              if ! git diff --cached --quiet; then
+                git commit -m "chore: rebuild speller bundle and pose index [skip ci]"
+                git push origin HEAD:main
+              fi
+    
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/miguel/loopfunder/outputs/targeted-audits-2026-12-05/security/work/fingerspelling-asl/test/ci-security.test.mjs:7:9)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
   ...
 # Subtest: ALLOWED_LICENCES is strictly CC0-1.0 only
 ok 2 - ALLOWED_LICENCES is strictly CC0-1.0 only
   ---
-  duration_ms: 1.748084
+  duration_ms: 0.773375
   type: 'test'
   ...
 # Subtest: rejects non-CC0 licence (e.g. CC-BY-4.0)
 ok 3 - rejects non-CC0 licence (e.g. CC-BY-4.0)
   ---
-  duration_ms: 1.79175
+  duration_ms: 1.396083
   type: 'test'
   ...
 # Subtest: rejects missing or false attested_original
 ok 4 - rejects missing or false attested_original
   ---
-  duration_ms: 5.617958
+  duration_ms: 1.032958
   type: 'test'
   ...
 # Subtest: rejects mesh or script files in pose-only bundle
 ok 5 - rejects mesh or script files in pose-only bundle
   ---
-  duration_ms: 1.920167
+  duration_ms: 0.604292
   type: 'test'
   ...
 # Subtest: rejects letter-named preset keys in pose.json
 ok 6 - rejects letter-named preset keys in pose.json
   ---
-  duration_ms: 2.04475
+  duration_ms: 1.396292
   type: 'test'
   ...
 # Subtest: rejects out-of-range anatomical joint angles
 ok 7 - rejects out-of-range anatomical joint angles
   ---
-  duration_ms: 2.866708
+  duration_ms: 0.5635
   type: 'test'
   ...
 # Subtest: rejects capsule finger-segment interpenetration
 ok 8 - rejects capsule finger-segment interpenetration
   ---
-  duration_ms: 4.063
+  duration_ms: 1.657125
   type: 'test'
   ...
 # Subtest: rejects wrong letter submitted to a slot (L pose in slot A, S fist in slot A)
 ok 9 - rejects wrong letter submitted to a slot (L pose in slot A, S fist in slot A)
   ---
-  duration_ms: 9.472458
+  duration_ms: 4.805584
   type: 'test'
   ...
 # Subtest: requires motion_path for dynamic letters J and Z and rejects non-empty motion_path on static letters
 ok 10 - requires motion_path for dynamic letters J and Z and rejects non-empty motion_path on static letters
   ---
-  duration_ms: 1.332875
+  duration_ms: 0.617083
   type: 'test'
   ...
 # Subtest: FK produces 21 finite 3D landmarks with exact anatomical palm scale
 ok 11 - FK produces 21 finite 3D landmarks with exact anatomical palm scale
   ---
-  duration_ms: 2.917584
+  duration_ms: 0.592542
   type: 'test'
   ...
 # Subtest: aggregateJuryVotes enforces quorum, unrounded median floor, and advisory ±0.05 cap
 ok 12 - aggregateJuryVotes enforces quorum, unrounded median floor, and advisory ±0.05 cap
   ---
-  duration_ms: 1.708208
+  duration_ms: 0.345333
   type: 'test'
   ...
+# ACCEPTED  a (A): CC0-1.0, 48f @ 24fps, hold 14..34, max_pen=3.73mm, FK=A (93.1%)
 # Subtest: all 5 sample poses (A, B, C, L, Y) pass deterministic sandbox gate
 ok 13 - all 5 sample poses (A, B, C, L, Y) pass deterministic sandbox gate
   ---
-  duration_ms: 44.196959
+  duration_ms: 13.637416
   type: 'test'
   ...
 # Subtest: all 5 built part.gltf files exist, parse cleanly, and contain zero external URIs
 ok 14 - all 5 built part.gltf files exist, parse cleanly, and contain zero external URIs
   ---
-  duration_ms: 23.255625
+  duration_ms: 10.448083
   type: 'test'
   ...
 # Subtest: reviews.json and desk/project.json keep unreviewed letters explicitly badged machine-checked
 ok 15 - reviews.json and desk/project.json keep unreviewed letters explicitly badged machine-checked
   ---
-  duration_ms: 1.15625
+  duration_ms: 0.478
   type: 'test'
   ...
 # Subtest: hand_rig.py and contributor docs expose zero letter-named presets
 ok 16 - hand_rig.py and contributor docs expose zero letter-named presets
   ---
-  duration_ms: 2.14525
+  duration_ms: 1.207333
   type: 'test'
   ...
 # Subtest: speller.js uses only THREE symbols exported by vendor/three.mjs
 ok 17 - speller.js uses only THREE symbols exported by vendor/three.mjs
   ---
-  duration_ms: 31.95325
+  duration_ms: 10.814792
   type: 'test'
   ...
-1..17
-# tests 17
+# Subtest: speller-bundle.json has distinct non-neutral apex quaternions across A, B, C, L, Y matching glTF apex frames
+ok 18 - speller-bundle.json has distinct non-neutral apex quaternions across A, B, C, L, Y matching glTF apex frames
+  ---
+  duration_ms: 7.285708
+  type: 'test'
+  ...
+# Subtest: favicon, Open Graph / Twitter metadata, and Desk contract are wired
+ok 19 - favicon, Open Graph / Twitter metadata, and Desk contract are wired
+  ---
+  duration_ms: 0.204708
+  type: 'test'
+  ...
+# Subtest: pr-gate accepts valid pose-only PRs and rejects protected paths, extra files, and symlinks
+ok 20 - pr-gate accepts valid pose-only PRs and rejects protected paths, extra files, and symlinks
+  ---
+  duration_ms: 1565.226041
+  type: 'test'
+  ...
+1..20
+# tests 20
 # suites 0
-# pass 17
-# fail 0
+# pass 19
+# fail 1
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 231.435625
+# duration_ms 1670.037083
