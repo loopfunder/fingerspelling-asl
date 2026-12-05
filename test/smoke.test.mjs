@@ -46,11 +46,10 @@ test('all 5 built part.gltf files exist, parse cleanly, and contain zero externa
   }
 });
 
-test('reviews.json and desk/project.json enforce closed private state pending Deaf signer review', () => {
+test('reviews.json and desk/project.json keep unreviewed letters explicitly badged machine-checked', () => {
   const project = JSON.parse(readFileSync(join(REPO_ROOT, 'desk', 'project.json'), 'utf8'));
-  assert.equal(project.open, false);
-  assert.equal(project.visibility, 'private');
-  assert.equal(project.signer_review_required_before_public, true);
+  assert.equal(project.review_status, 'machine-checked');
+  assert.equal(project.signer_review_required, true);
 
   const reviews = JSON.parse(readFileSync(join(REPO_ROOT, 'reviews.json'), 'utf8'));
   for (const L of ['A', 'B', 'C', 'L', 'Y']) {

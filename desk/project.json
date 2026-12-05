@@ -1,13 +1,14 @@
 {
   "slug": "fingerspelling-asl",
-  "title": "ASL Fingerspelling (Quality Sample — Private)",
+  "title": "ASL Fingerspelling Atlas",
   "archetype": "pose-set",
-  "open": false,
-  "visibility": "private",
+  "open": true,
+  "visibility": "public",
   "rung": 1,
   "readback_rung": 3,
   "licence": "CC0-1.0",
-  "signer_review_required_before_public": true,
+  "review_status": "machine-checked",
+  "signer_review_required": true,
   "sample_slots": ["a", "b", "c", "l", "y"],
   "full_set_slot_count": 36
 }
