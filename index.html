@@ -4,6 +4,21 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>ASL Fingerspelling Atlas — Word Speller · Loopfunder Help Build</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <link rel="canonical" href="https://loopfunder.github.io/fingerspelling-asl/" />
+  <meta name="description" content="Type any word and watch a sculpted 3D hand spell it in ASL, letter by letter. Free CC0 poses built together on Loopfunder." />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Loopfunder" />
+  <meta property="og:url" content="https://loopfunder.github.io/fingerspelling-asl/" />
+  <meta property="og:title" content="ASL Fingerspelling Atlas — Word Speller" />
+  <meta property="og:description" content="Type any word and watch a sculpted 3D hand spell it in ASL, letter by letter. Free CC0 poses built together on Loopfunder." />
+  <meta property="og:image" content="https://loopfunder.github.io/fingerspelling-asl/shots/world.jpg" />
+  <meta property="og:image:width" content="1600" />
+  <meta property="og:image:height" content="1000" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="ASL Fingerspelling Atlas — Word Speller" />
+  <meta name="twitter:description" content="Type any word and watch a sculpted 3D hand spell it in ASL, letter by letter. Free CC0 poses built together on Loopfunder." />
+  <meta name="twitter:image" content="https://loopfunder.github.io/fingerspelling-asl/shots/world.jpg" />
   <style>
     :root {
       --bg: #0b0e15;
@@ -325,23 +340,75 @@
       border-radius: 8px;
     }
     .word-tape:empty { display: none; }
+    .mobile-hand-hint {
+      display: none;
+      margin: 6px 0 0;
+      font-size: 11px;
+      color: var(--muted);
+    }
     @media (max-width: 720px) {
-      .hand-tag {
-        bottom: 64px;
-        left: 50%;
-        transform: translateX(-50%);
-        white-space: nowrap;
+      .stage-wrap {
+        min-height: 460px;
       }
       .stage-hud {
+        top: 10px;
+        left: 10px;
+        right: 10px;
         flex-direction: column;
         align-items: stretch;
+        gap: 6px;
+      }
+      .hud-card {
+        padding: 8px 11px;
+        border-radius: 10px;
+      }
+      .active-letter-row {
+        gap: 10px;
+      }
+      .big-letter {
+        width: 40px;
+        height: 40px;
+        font-size: 22px;
+        border-radius: 8px;
+      }
+      .maker-line { font-size: 13px; }
+      .meta-sub { font-size: 11px; }
+      .badge {
+        font-size: 10px;
+        padding: 2px 7px;
+        margin-top: 4px;
+      }
+      .cam-pills {
+        gap: 4px;
+      }
+      .cam-pills button {
+        font-size: 11px;
+        padding: 4px 8px;
+        border-radius: 7px;
+      }
+      .word-tape {
+        bottom: 10px;
+        padding: 6px 10px;
+        gap: 6px;
+        border-radius: 11px;
+      }
+      .tape-char {
+        width: 32px;
+        height: 32px;
+        font-size: 15px;
+      }
+      .hand-tag {
+        display: none;
+      }
+      .mobile-hand-hint {
+        display: block;
       }
     }
   </style>
 </head>
 <body>
   <div class="banner">
-    <span><strong>MACHINE-CHECKED · PENDING FLUENT DEAF SIGNER REVIEW</strong> · ASL Fingerspelling Atlas (5 of 36 slots: A, B, C, L, Y)</span>
+    <span><strong>MACHINE-CHECKED · PENDING FLUENT DEAF SIGNER REVIEW</strong> · ASL Fingerspelling Atlas <span id="banner-slots">(5 of 36 slots: A, B, C, L, Y)</span></span>
     <span><a href="https://loopfunder.com/help-build/fingerspelling-asl" style="color:#fcd34d;text-decoration:underline;">Help build on Loopfunder ↗</a> · Endorsements tracked in <code>reviews.json</code></span>
   </div>
 
@@ -376,7 +443,8 @@
     <aside class="controls">
       <div>
         <h1>ASL Word Speller</h1>
-        <p class="subtitle">Type a word using merged sample letters (<strong>A, B, C, L, Y</strong>). The shared sculpted alabaster 22-DOF hand interpolates directly between CC0 poses.</p>
+        <p class="subtitle" id="controls-subtitle">Type a word using merged letters (<strong id="avail-letters-text">A, B, C, L, Y</strong>). The shared sculpted alabaster 22-DOF hand interpolates directly between CC0 poses.</p>
+        <p class="mobile-hand-hint" id="mobile-hand-hint">Right Hand · Drag to orbit · Scroll to zoom</p>
       </div>
 
       <div>
@@ -452,13 +520,23 @@
     const playBtn = document.getElementById('play-btn');
     const mirrorBtn = document.getElementById('mirror-btn');
     const handTag = document.getElementById('hand-tag');
+    const mobileHandHint = document.getElementById('mobile-hand-hint');
+    const availLettersText = document.getElementById('avail-letters-text');
+    const bannerSlots = document.getElementById('banner-slots');
     const speedRange = document.getElementById('speed-range');
     const speedVal = document.getElementById('speed-val');
     const statsBox = document.getElementById('stats-box');
 
     // Populate individual letter buttons
+    const availableLetters = Object.keys(data.letters).sort((a, b) => {
+      const ad = /^[0-9]$/.test(a) ? 1 : 0;
+      const bd = /^[0-9]$/.test(b) ? 1 : 0;
+      return ad - bd || a.localeCompare(b);
+    });
+    if (availLettersText) availLettersText.textContent = availableLetters.join(', ');
+    if (bannerSlots) bannerSlots.textContent = `(${availableLetters.length} of 36 slots: ${availableLetters.join(', ')})`;
     const letterButtons = new Map();
-    for (const L of Object.keys(data.letters).sort()) {
+    for (const L of availableLetters) {
       const info = data.letters[L];
       const btn = document.createElement('button');
       btn.className = 'letter-btn';
@@ -490,7 +568,7 @@
       hudBadge.textContent = reviewed ? `✓ signer-reviewed (${s.review.reviewer})` : '● machine-checked (awaiting Deaf signer review)';
 
       warnLine.textContent = s.unsupported.length
-        ? `Skipped unbuilt letters in 5-letter sample: ${s.unsupported.join(', ')} (available: A, B, C, L, Y)`
+        ? `Skipped unbuilt letters: ${s.unsupported.join(', ')} (available: ${availableLetters.join(', ')})`
         : '';
 
       // Word tape
@@ -510,7 +588,9 @@
       playBtn.classList.toggle('on', s.playing);
       mirrorBtn.textContent = s.mirrored ? 'Mirror: Left Hand' : 'Mirror: Right Hand';
       mirrorBtn.classList.toggle('on', s.mirrored);
-      handTag.textContent = `${s.mirrored ? 'Left Hand (Mirrored)' : 'Right Hand'} · Drag to orbit · Scroll to zoom`;
+      const handLabel = `${s.mirrored ? 'Left Hand (Mirrored)' : 'Right Hand'} · Drag to orbit · Scroll to zoom`;
+      handTag.textContent = handLabel;
+      if (mobileHandHint) mobileHandHint.textContent = handLabel;
       speedVal.textContent = `${s.speed.toFixed(1)}×`;
     }
 

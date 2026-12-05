@@ -1,13 +1,28 @@
 // Interactive Three.js ASL Fingerspelling Word Speller.
 // Loads the shared sculpted alabaster right-hand rig (glTF 2.0) and smoothly SLERPs
-// exact Blender-baked joint quaternions between merged letters (A, B, C, L, Y).
+// exact joint quaternions between all merged letters in poses/speller-bundle.json.
 // Displays live per-letter maker credit, CC0 licence, and "machine-checked" vs "signer-reviewed"
-// badge from reviews.json, plus Left-Handed Mirror toggle and double-letter bounce articulation.
+// badge from reviews.json, plus Left-Handed Mirror toggle, dynamic motion paths, and double-letter bounce.
 
 import * as THREE from '../vendor/three.mjs';
 
 function easeInOutCubic(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function sampleMotionPath(points, u) {
+  if (!Array.isArray(points) || points.length < 2) return [0, 0, 0];
+  const clamped = Math.max(0, Math.min(1, u));
+  const scaled = clamped * (points.length - 1);
+  const idx = Math.min(points.length - 2, Math.floor(scaled));
+  const frac = scaled - idx;
+  const a = points[idx];
+  const b = points[idx + 1];
+  return [
+    a[0] + (b[0] - a[0]) * frac,
+    a[1] + (b[1] - a[1]) * frac,
+    a[2] + (b[2] - a[2]) * frac,
+  ];
 }
 
 // Minimal self-contained glTF 2.0 embedded loader (zero external CDN deps, supports
@@ -268,7 +283,13 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
     }
   }
 
-  function applyPoseBlend(fromKey, toKey, alpha, bounceOffsetX = 0) {
+  const poseMotionPaths = data.poseMotionPaths || {};
+
+  function getMotionPath(letter) {
+    return poseMotionPaths[letter] || data.letters?.[letter]?.motion_path || null;
+  }
+
+  function applyPoseBlend(fromKey, toKey, alpha, bounceOffsetX = 0, motionOffset = null) {
     const qA = poseQuats[fromKey] || poseQuats.NEUTRAL;
     const qB = poseQuats[toKey] || poseQuats.NEUTRAL;
     const t = easeInOutCubic(Math.max(0, Math.min(1, alpha)));
@@ -277,7 +298,10 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
       if (!node || !qA[jn] || !qB[jn]) continue;
       node.quaternion.slerpQuaternions(qA[jn], qB[jn], t);
     }
-    handScene.position.x = bounceOffsetX;
+    const mx = motionOffset ? motionOffset[0] : 0;
+    const my = motionOffset ? motionOffset[1] : 0;
+    const mz = motionOffset ? motionOffset[2] : 0;
+    handScene.position.set(bounceOffsetX + mx, my, mz);
   }
 
   // Orbit camera state (drag to rotate, wheel to zoom)
@@ -357,7 +381,9 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
     state.playing = autoPlay && tokens.length > 0;
     state.activeLetter = tokens[0] || null;
     if (!tokens.length) {
-      applyPoseBlend('NEUTRAL', 'NEUTRAL', 1);
+      applyPoseBlend('NEUTRAL', 'NEUTRAL', 1, 0);
+    } else if (!state.playing) {
+      applyPoseBlend(tokens[0], tokens[0], 1, 0);
     }
     notify();
   }
@@ -385,6 +411,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
   function setPlaying(val) {
     if (state.mode === 'single' && val) {
       state.mode = 'word';
+      state.elapsed = 0;
     }
     state.playing = Boolean(val);
     notify();
@@ -424,7 +451,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
   let lastTime = performance.now();
   function tick(now) {
     requestAnimationFrame(tick);
-    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    const dt = Math.max(0, Math.min(0.05, (now - lastTime) / 1000));
     lastTime = now;
 
     if (state.mode === 'word' && state.tokens.length > 0) {
@@ -447,12 +474,19 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
 
         if (localT < state.transitionSec) {
           const u = localT / state.transitionSec;
+          const prevPath = getMotionPath(prev);
+          let motionOffset = null;
+          if (prevPath) {
+            const endPt = prevPath[prevPath.length - 1];
+            const fade = 1 - easeInOutCubic(u);
+            motionOffset = [endPt[0] * fade, endPt[1] * fade, endPt[2] * fade];
+          }
           if (isRepeat) {
             // Double-letter ASL articulation (e.g., CALL / ALL): slight lateral slide & gentle dip
             const dip = Math.sin(u * Math.PI);
-            applyPoseBlend(curr, 'NEUTRAL', dip * 0.24, dip * 0.022);
+            applyPoseBlend(curr, 'NEUTRAL', dip * 0.24, dip * 0.022, motionOffset);
           } else {
-            applyPoseBlend(prev, curr, u, 0);
+            applyPoseBlend(prev, curr, u, 0, motionOffset);
           }
           if (state.activeIndex !== idx || state.phase !== 'transition') {
             state.activeIndex = idx;
@@ -461,7 +495,10 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
             notify();
           }
         } else {
-          applyPoseBlend(curr, curr, 1, 0);
+          const holdU = Math.max(0, Math.min(1, (localT - state.transitionSec) / state.holdSec));
+          const currPath = getMotionPath(curr);
+          const motionOffset = currPath ? sampleMotionPath(currPath, easeInOutCubic(holdU)) : null;
+          applyPoseBlend(curr, curr, 1, 0, motionOffset);
           if (state.activeIndex !== idx || state.phase !== 'hold') {
             state.activeIndex = idx;
             state.activeLetter = curr;
@@ -472,7 +509,14 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
       } else {
         const tailU = (state.elapsed - segDur * state.tokens.length) / 0.55;
         const lastChar = state.tokens[state.tokens.length - 1];
-        applyPoseBlend(lastChar, 'NEUTRAL', Math.min(1, tailU * 1.4), 0);
+        const lastPath = getMotionPath(lastChar);
+        let motionOffset = null;
+        if (lastPath) {
+          const endPt = lastPath[lastPath.length - 1];
+          const fade = Math.max(0, 1 - easeInOutCubic(Math.min(1, tailU * 1.4)));
+          motionOffset = [endPt[0] * fade, endPt[1] * fade, endPt[2] * fade];
+        }
+        applyPoseBlend(lastChar, 'NEUTRAL', Math.min(1, tailU * 1.4), 0, motionOffset);
         if (state.phase !== 'rest') {
           state.phase = 'rest';
           notify();

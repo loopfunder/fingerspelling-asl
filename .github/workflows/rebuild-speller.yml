@@ -1,0 +1,47 @@
+name: rebuild-speller
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'poses/*/pose.json'
+      - 'poses/*/part.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rebuild-speller
+  cancel-in-progress: false
+
+jobs:
+  rebuild-speller:
+    name: rebuild-speller
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Rebuild pose index and Word Speller bundle
+        run: node tools/build-speller-bundle.mjs
+
+      - name: Run verification suite
+        run: npm test
+
+      - name: Commit updated manifest and speller bundle
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add poses/index.json poses/speller-bundle.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: rebuild speller bundle and pose index [skip ci]"
+            git push origin HEAD:main
+          fi

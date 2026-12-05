@@ -1,39 +1,44 @@
 #!/usr/bin/env node
-// Builds poses/index.json and poses/speller-bundle.json from the 5 verified poses + built glTFs,
-// and optionally exports a zero-CORS standalone speller.html (works identically on file:// and http://).
+// Builds poses/index.json and poses/speller-bundle.json dynamically from all verified poses
+// under poses/*/ using pure-Node apex-frame quaternion math (no Blender required in CI),
+// cross-checking against part.gltf apex animation frames whenever present.
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyPoseBundle } from './desk-check/pose-part.mjs';
-import { loadRigSpec } from './desk-check/lib/hand-fk.mjs';
+import {
+  JOINT_NAMES,
+  getApexPoseFrame,
+  loadRigSpec,
+  poseFrameToGltfQuatMap,
+} from './desk-check/lib/hand-fk.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..');
 
-const SLOTS = ['a', 'b', 'c', 'l', 'y'];
-const JOINT_NAMES = [
-  'Forearm_Joint',
-  'Wrist_Joint',
-  'Hand_R_thumb_CMC',
-  'Hand_R_thumb_MCP',
-  'Hand_R_thumb_IP',
-  'Hand_R_index_MCP',
-  'Hand_R_index_PIP',
-  'Hand_R_index_DIP',
-  'Hand_R_middle_MCP',
-  'Hand_R_middle_PIP',
-  'Hand_R_middle_DIP',
-  'Hand_R_ring_MCP',
-  'Hand_R_ring_PIP',
-  'Hand_R_ring_DIP',
-  'Hand_R_pinky_MCP',
-  'Hand_R_pinky_PIP',
-  'Hand_R_pinky_DIP',
-];
-
 function sha256(buf) {
   return createHash('sha256').update(buf).digest('hex');
+}
+
+function discoverSlots(posesDir = join(REPO_ROOT, 'poses')) {
+  if (!existsSync(posesDir)) return [];
+  const slots = readdirSync(posesDir).filter((name) => {
+    if (!/^[a-z0-9]$/.test(name)) return false;
+    const dir = join(posesDir, name);
+    return (
+      statSync(dir).isDirectory() &&
+      existsSync(join(dir, 'pose.json')) &&
+      existsSync(join(dir, 'part.json'))
+    );
+  });
+  // Canonical order: letters a-z first, then digits 0-9
+  return slots.sort((a, b) => {
+    const aDigit = /^[0-9]$/.test(a) ? 1 : 0;
+    const bDigit = /^[0-9]$/.test(b) ? 1 : 0;
+    if (aDigit !== bDigit) return aDigit - bDigit;
+    return a.localeCompare(b);
+  });
 }
 
 function decodeBuffer(gltf) {
@@ -41,60 +46,111 @@ function decodeBuffer(gltf) {
   return Buffer.from(uri.split(',')[1], 'base64');
 }
 
-function readQuatAtFrame0(gltf, nodeIdx) {
+export function extractGltfQuatMapAtSample(gltf, sampleIndex) {
   const anim = gltf.animations?.[0];
-  if (!anim) return null;
-  const ch = anim.channels.find((c) => c.target.node === nodeIdx && c.target.path === 'rotation');
-  if (!ch) return null;
-  const sampler = anim.samplers[ch.sampler];
-  const acc = gltf.accessors[sampler.output];
-  const bv = gltf.bufferViews[acc.bufferView];
   const buf = decodeBuffer(gltf);
-  const off = (bv.byteOffset || 0) + (acc.byteOffset || 0);
-  return [
-    Number(buf.readFloatLE(off + 0).toFixed(6)),
-    Number(buf.readFloatLE(off + 4).toFixed(6)),
-    Number(buf.readFloatLE(off + 8).toFixed(6)),
-    Number(buf.readFloatLE(off + 12).toFixed(6)),
-  ];
-}
-
-function extractQuatMap(gltf, fromFrame0 = false) {
-  const map = {};
   const nodeIndexByName = new Map();
   (gltf.nodes || []).forEach((n, idx) => {
     if (n.name) nodeIndexByName.set(n.name, idx);
   });
+
+  const map = {};
   for (const jn of JOINT_NAMES) {
     const idx = nodeIndexByName.get(jn);
     if (idx === undefined) {
       map[jn] = [0, 0, 0, 1];
       continue;
     }
-    if (fromFrame0) {
-      map[jn] = readQuatAtFrame0(gltf, idx) || gltf.nodes[idx].rotation || [0, 0, 0, 1];
+    const ch = anim?.channels?.find((c) => c.target.node === idx && c.target.path === 'rotation');
+    if (ch) {
+      const sampler = anim.samplers[ch.sampler];
+      const acc = gltf.accessors[sampler.output];
+      const bv = gltf.bufferViews[acc.bufferView];
+      const clampedIdx = Math.max(0, Math.min(acc.count - 1, sampleIndex));
+      const off = (bv.byteOffset || 0) + (acc.byteOffset || 0) + clampedIdx * 16;
+      const raw = [
+        buf.readFloatLE(off + 0),
+        buf.readFloatLE(off + 4),
+        buf.readFloatLE(off + 8),
+        buf.readFloatLE(off + 12),
+      ];
+      const sign = raw[3] < 0 ? -1 : 1;
+      map[jn] = raw.map((v) => {
+        const n = Number((v * sign).toFixed(6));
+        return Object.is(n, -0) ? 0 : n;
+      });
     } else {
-      map[jn] = (gltf.nodes[idx].rotation || [0, 0, 0, 1]).map((v) => Number(v.toFixed(6)));
+      const raw = gltf.nodes[idx].rotation || [0, 0, 0, 1];
+      const sign = raw[3] < 0 ? -1 : 1;
+      map[jn] = raw.map((v) => {
+        const n = Number((v * sign).toFixed(6));
+        return Object.is(n, -0) ? 0 : n;
+      });
     }
   }
   return map;
 }
 
+function maxQuatMapComponentDiff(mapA, mapB) {
+  let maxDiff = 0;
+  let worstJoint = null;
+  for (const jn of JOINT_NAMES) {
+    const a = mapA[jn] || [0, 0, 0, 1];
+    const b = mapB[jn] || [0, 0, 0, 1];
+    // Account for q and -q representing the same rotation
+    const dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+    const s = dot < 0 ? -1 : 1;
+    for (let i = 0; i < 4; i++) {
+      const d = Math.abs(a[i] - b[i] * s);
+      if (d > maxDiff) {
+        maxDiff = d;
+        worstJoint = jn;
+      }
+    }
+  }
+  return { maxDiff, worstJoint };
+}
+
+function convertMotionPathToGltf(motionPath) {
+  if (!Array.isArray(motionPath) || motionPath.length < 2) return null;
+  const origin = motionPath[0];
+  return motionPath.map((pt) => {
+    const dx = Number((pt[0] - origin[0]).toFixed(6));
+    const dy = Number((pt[1] - origin[1]).toFixed(6));
+    const dz = Number((pt[2] - origin[2]).toFixed(6));
+    // Blender Z-up (x, y, z) -> glTF Y-up (x, z, -y)
+    return [
+      Object.is(dx, -0) ? 0 : dx,
+      Object.is(dz, -0) ? 0 : dz,
+      Object.is(-dy, -0) ? 0 : -dy,
+    ];
+  });
+}
+
 export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
   const rigSpec = loadRigSpec();
   const reviews = JSON.parse(readFileSync(join(REPO_ROOT, 'reviews.json'), 'utf8'));
+  const slots = discoverSlots();
+  if (slots.length === 0) {
+    throw new Error('No pose slots found under poses/*/');
+  }
 
   const indexEntries = [];
   const letters = {};
-  const poseQuaternions = {};
+  const poseQuaternions = {
+    NEUTRAL: poseFrameToGltfQuatMap(rigSpec.neutral_hand, rigSpec),
+  };
+  const poseMotionPaths = {};
   let baseGltf = null;
 
-  for (const slot of SLOTS) {
+  for (const slot of slots) {
     const dir = join(REPO_ROOT, 'poses', slot);
     const poseText = readFileSync(join(dir, 'pose.json'), 'utf8');
     const partText = readFileSync(join(dir, 'part.json'), 'utf8');
-    const gltfText = readFileSync(join(dir, 'part.gltf'), 'utf8');
-    const gltf = JSON.parse(gltfText);
+    const gltfPath = join(dir, 'part.gltf');
+    const hasGltf = existsSync(gltfPath);
+    const gltfText = hasGltf ? readFileSync(gltfPath, 'utf8') : null;
+    const gltf = hasGltf ? JSON.parse(gltfText) : null;
 
     const check = verifyPoseBundle({
       itemId: slot,
@@ -108,15 +164,32 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
       throw new Error(`Slot '${slot}' failed verifyPoseBundle: ${check.reason}`);
     }
 
-    if (!baseGltf) {
-      // Strip animation tracks from the base rig glTF to keep speller-bundle compact
-      baseGltf = { ...gltf };
-      delete baseGltf.animations;
-      poseQuaternions.NEUTRAL = extractQuatMap(gltf, true);
+    const poseDoc = JSON.parse(poseText);
+    const { apexFrame, pose: apexPose } = getApexPoseFrame(poseDoc);
+    const L = check.meta.letter;
+    const computedQuats = poseFrameToGltfQuatMap(apexPose, rigSpec);
+
+    if (gltf) {
+      if (!baseGltf) {
+        // Strip animation tracks from the base rig glTF to keep speller-bundle compact
+        baseGltf = { ...gltf };
+        delete baseGltf.animations;
+      }
+      // Cross-check pure-Node apex quaternions against baked glTF apex animation frame
+      const gltfApexQuats = extractGltfQuatMapAtSample(gltf, apexFrame - 1);
+      const { maxDiff, worstJoint } = maxQuatMapComponentDiff(computedQuats, gltfApexQuats);
+      if (maxDiff > 0.002) {
+        throw new Error(
+          `Slot '${slot}' pure-Node apex quaternion mismatch vs part.gltf at frame ${apexFrame} on ${worstJoint} (maxDiff=${maxDiff.toFixed(6)})`,
+        );
+      }
     }
 
-    const L = check.meta.letter;
-    poseQuaternions[L] = extractQuatMap(gltf, false);
+    poseQuaternions[L] = computedQuats;
+    const gltfMotionPath = convertMotionPathToGltf(poseDoc.motion_path);
+    if (gltfMotionPath) {
+      poseMotionPaths[L] = gltfMotionPath;
+    }
 
     const review = reviews.letters?.[L] || { status: 'machine-checked', signer_reviewed: false };
     letters[L] = {
@@ -131,9 +204,10 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
       worst_penetration_mm: check.stats.worst_penetration_mm,
       review_status: review.signer_reviewed ? 'signer-reviewed' : 'machine-checked',
       signer_reviewed: Boolean(review.signer_reviewed),
+      motion_path: gltfMotionPath,
       pose_sha256: sha256(poseText),
-      gltf_sha256: sha256(gltfText),
-      gltf_bytes: Buffer.byteLength(gltfText, 'utf8'),
+      gltf_sha256: gltfText ? sha256(gltfText) : null,
+      gltf_bytes: gltfText ? Buffer.byteLength(gltfText, 'utf8') : 0,
     };
 
     indexEntries.push({
@@ -146,11 +220,22 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
       signer_reviewed: letters[L].signer_reviewed,
       pose_url: `poses/${slot}/pose.json`,
       part_url: `poses/${slot}/part.json`,
-      gltf_url: `poses/${slot}/part.gltf`,
+      gltf_url: hasGltf ? `poses/${slot}/part.gltf` : null,
       pose_sha256: letters[L].pose_sha256,
       gltf_sha256: letters[L].gltf_sha256,
       fk_confidence: check.stats.fk_confidence,
     });
+  }
+
+  if (!baseGltf) {
+    const existingBundlePath = join(REPO_ROOT, 'poses', 'speller-bundle.json');
+    if (existsSync(existingBundlePath)) {
+      const existing = JSON.parse(readFileSync(existingBundlePath, 'utf8'));
+      baseGltf = existing.baseGltf || null;
+    }
+  }
+  if (!baseGltf) {
+    throw new Error('Could not locate base hand rig glTF from any pose slot or existing bundle');
   }
 
   const indexDoc = {
@@ -167,10 +252,11 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
 
   const bundleDoc = {
     version: 1,
-    jointNames: JOINT_NAMES,
+    jointNames: [...JOINT_NAMES],
     letters,
     reviews,
     poseQuaternions,
+    poseMotionPaths,
     baseGltf,
   };
   writeFileSync(join(REPO_ROOT, 'poses', 'speller-bundle.json'), JSON.stringify(bundleDoc) + '\n', 'utf8');
@@ -178,19 +264,19 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
 
   if (standaloneOutDir) {
     mkdirSync(standaloneOutDir, { recursive: true });
-    // Copy raw poses + glTFs + reviews.json + vendor right next to speller.html
     copyFileSync(join(REPO_ROOT, 'reviews.json'), join(standaloneOutDir, 'reviews.json'));
     copyFileSync(join(REPO_ROOT, 'poses', 'index.json'), join(standaloneOutDir, 'poses-index.json'));
-    for (const slot of SLOTS) {
+    for (const slot of slots) {
       const dst = join(standaloneOutDir, 'poses', slot);
       mkdirSync(dst, { recursive: true });
       copyFileSync(join(REPO_ROOT, 'poses', slot, 'pose.json'), join(dst, 'pose.json'));
       copyFileSync(join(REPO_ROOT, 'poses', slot, 'part.json'), join(dst, 'part.json'));
-      copyFileSync(join(REPO_ROOT, 'poses', slot, 'part.gltf'), join(dst, 'part.gltf'));
+      const gltfSrc = join(REPO_ROOT, 'poses', slot, 'part.gltf');
+      if (existsSync(gltfSrc)) {
+        copyFileSync(gltfSrc, join(dst, 'part.gltf'));
+      }
     }
 
-    // Build zero-CORS standalone speller.html by embedding three.mjs (via Blob ES module) + speller.js + bundleDoc
-    // Works cleanly when opened directly via file:// OR any HTTP server!
     let html = readFileSync(join(REPO_ROOT, 'index.html'), 'utf8');
     const threeSrc = readFileSync(join(REPO_ROOT, 'vendor', 'three.mjs'), 'utf8');
     const spellerSrc = readFileSync(join(REPO_ROOT, 'src', 'speller.js'), 'utf8');
@@ -200,7 +286,6 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
       .replace(/import \* as THREE from '\.\.\/vendor\/three\.mjs';/, '')
       .replace(/export async function mountWordSpeller/, 'async function mountWordSpeller');
 
-    // Replace inline data + module script with self-contained Blob-import bootstrap
     const safeThreeB64 = Buffer.from(threeSrc, 'utf8').toString('base64');
     const standaloneScript = `
   <script id="speller-inline-data" type="application/json">${safeJson}</script>
@@ -228,12 +313,14 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
     const playBtn = document.getElementById('play-btn');
     const mirrorBtn = document.getElementById('mirror-btn');
     const handTag = document.getElementById('hand-tag');
+    const mobileHandHint = document.getElementById('mobile-hand-hint');
     const speedRange = document.getElementById('speed-range');
     const speedVal = document.getElementById('speed-val');
     const statsBox = document.getElementById('stats-box');
 
+    const availableLetters = Object.keys(data.letters).sort();
     const letterButtons = new Map();
-    for (const L of Object.keys(data.letters).sort()) {
+    for (const L of availableLetters) {
       const info = data.letters[L];
       const btn = document.createElement('button');
       btn.className = 'letter-btn';
@@ -263,7 +350,7 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
       hudBadge.textContent = reviewed ? '✓ signer-reviewed (' + s.review.reviewer + ')' : '● machine-checked (awaiting Deaf signer review)';
 
       warnLine.textContent = s.unsupported.length
-        ? 'Skipped unbuilt letters in 5-letter sample: ' + s.unsupported.join(', ') + ' (available: A, B, C, L, Y)'
+        ? 'Skipped unbuilt letters: ' + s.unsupported.join(', ') + ' (available: ' + availableLetters.join(', ') + ')'
         : '';
 
       wordTape.innerHTML = '';
@@ -282,7 +369,9 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
       playBtn.classList.toggle('on', s.playing);
       mirrorBtn.textContent = s.mirrored ? 'Mirror: Left Hand' : 'Mirror: Right Hand';
       mirrorBtn.classList.toggle('on', s.mirrored);
-      handTag.textContent = (s.mirrored ? 'Left Hand (Mirrored)' : 'Right Hand') + ' · Drag to orbit · Scroll to zoom';
+      const handLabel = (s.mirrored ? 'Left Hand (Mirrored)' : 'Right Hand') + ' · Drag to orbit · Scroll to zoom';
+      handTag.textContent = handLabel;
+      if (mobileHandHint) mobileHandHint.textContent = handLabel;
       speedVal.textContent = s.speed.toFixed(1) + '×';
     }
 

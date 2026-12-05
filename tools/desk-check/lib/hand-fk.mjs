@@ -276,6 +276,128 @@ function shouldCheckPair(c1, c2) {
   return true;
 }
 
+export const JOINT_NAMES = Object.freeze([
+  'Forearm_Joint',
+  'Wrist_Joint',
+  'Hand_R_thumb_CMC',
+  'Hand_R_thumb_MCP',
+  'Hand_R_thumb_IP',
+  'Hand_R_index_MCP',
+  'Hand_R_index_PIP',
+  'Hand_R_index_DIP',
+  'Hand_R_middle_MCP',
+  'Hand_R_middle_PIP',
+  'Hand_R_middle_DIP',
+  'Hand_R_ring_MCP',
+  'Hand_R_ring_PIP',
+  'Hand_R_ring_DIP',
+  'Hand_R_pinky_MCP',
+  'Hand_R_pinky_PIP',
+  'Hand_R_pinky_DIP',
+]);
+
+const FINGER_KEYS = ['index', 'middle', 'ring', 'pinky'];
+const FINGER_DOFS = ['mcp_flex', 'mcp_splay', 'pip', 'dip'];
+const THUMB_DOFS = ['cmc_oppose', 'cmc_abduct', 'mcp', 'ip'];
+
+function cleanNum(v) {
+  const n = Number(v.toFixed(6));
+  return Object.is(n, -0) ? 0 : n;
+}
+
+// Convert Blender Z-up Euler('XYZ') rotation (in degrees) directly to a glTF Y-up
+// unit quaternion [x, y, z, w]. Blender export_yup=True maps (x, y, z) -> (x, z, -y),
+// so a Blender quaternion [qx, qy, qz, qw] maps to glTF [qx, qz, -qy, qw].
+export function blenderEulerXYZToGltfQuat(rxDeg, ryDeg, rzDeg) {
+  const hx = rxDeg * DEG2RAD * 0.5;
+  const hy = ryDeg * DEG2RAD * 0.5;
+  const hz = rzDeg * DEG2RAD * 0.5;
+  const cx = Math.cos(hx), sx = Math.sin(hx);
+  const cy = Math.cos(hy), sy = Math.sin(hy);
+  const cz = Math.cos(hz), sz = Math.sin(hz);
+
+  // Blender Euler XYZ = Rz * Ry * Rx => q = qz * qy * qx
+  const qx = sx * cy * cz - cx * sy * sz;
+  const qy = cx * sy * cz + sx * cy * sz;
+  const qz = cx * cy * sz - sx * sy * cz;
+  const qw = cx * cy * cz + sx * sy * sz;
+
+  const gx = qx;
+  const gy = qz;
+  const gz = -qy;
+  const gw = qw;
+  const len = Math.hypot(gx, gy, gz, gw) || 1;
+  const sign = gw < 0 ? -1 : 1;
+  return [
+    cleanNum((gx / len) * sign),
+    cleanNum((gy / len) * sign),
+    cleanNum((gz / len) * sign),
+    cleanNum((gw / len) * sign),
+  ];
+}
+
+export function interpolatePoseFrame(a, b, t) {
+  const lerp = (x, y) => x + (y - x) * t;
+  const out = {
+    forearm: [0, 1, 2].map((i) => lerp(a.forearm[i], b.forearm[i])),
+    wrist: [0, 1, 2].map((i) => lerp(a.wrist[i], b.wrist[i])),
+    thumb: Object.fromEntries(THUMB_DOFS.map((k) => [k, lerp(a.thumb[k], b.thumb[k])])),
+  };
+  for (const fname of FINGER_KEYS) {
+    out[fname] = Object.fromEntries(FINGER_DOFS.map((k) => [k, lerp(a[fname][k], b[fname][k])]));
+  }
+  return out;
+}
+
+export function getApexPoseFrame(poseDoc) {
+  const apexFrame = Math.round((poseDoc.hold_range[0] + poseDoc.hold_range[1]) / 2);
+  const kfs = [...poseDoc.keyframes].sort((a, b) => a.frame - b.frame);
+  for (let i = 0; i < kfs.length - 1; i++) {
+    const a = kfs[i];
+    const b = kfs[i + 1];
+    if (a.frame <= apexFrame && b.frame >= apexFrame) {
+      const t = b.frame === a.frame ? 0 : (apexFrame - a.frame) / (b.frame - a.frame);
+      return { apexFrame, pose: interpolatePoseFrame(a, b, t) };
+    }
+  }
+  const fallback = kfs.find((kf) => kf.phase === 'hold' || kf.phase === 'motion') || kfs[0];
+  return { apexFrame, pose: fallback };
+}
+
+export function poseFrameToGltfQuatMap(framePose, rigSpec = loadRigSpec()) {
+  const forearm = framePose.forearm ?? [0, 0, 0];
+  const wrist = framePose.wrist ?? [0, 0, 0];
+  const coupling = rigSpec.thumb.cmc_coupling;
+  const t = framePose.thumb;
+
+  const map = {
+    Forearm_Joint: blenderEulerXYZToGltfQuat(forearm[0], forearm[1], forearm[2]),
+    Wrist_Joint: blenderEulerXYZToGltfQuat(wrist[0], wrist[1], wrist[2]),
+    Hand_R_thumb_CMC: blenderEulerXYZToGltfQuat(
+      t.cmc_oppose * coupling.oppose_to_rx,
+      t.cmc_abduct * coupling.abduct_to_ry + t.cmc_oppose * coupling.oppose_to_ry,
+      t.cmc_oppose * coupling.oppose_to_rz,
+    ),
+    Hand_R_thumb_MCP: blenderEulerXYZToGltfQuat(t.mcp, 0, 0),
+    Hand_R_thumb_IP: blenderEulerXYZToGltfQuat(t.ip, 0, 0),
+  };
+
+  for (const fname of FINGER_KEYS) {
+    const fd = framePose[fname];
+    map[`Hand_R_${fname}_MCP`] = blenderEulerXYZToGltfQuat(fd.mcp_flex, -fd.mcp_splay, 0);
+    map[`Hand_R_${fname}_PIP`] = blenderEulerXYZToGltfQuat(fd.pip, 0, 0);
+    map[`Hand_R_${fname}_DIP`] = blenderEulerXYZToGltfQuat(fd.dip, 0, 0);
+  }
+  return map;
+}
+
+export function quaternionAngleDeg(qA, qB) {
+  const dot = Math.abs(
+    qA[0] * qB[0] + qA[1] * qB[1] + qA[2] * qB[2] + qA[3] * qB[3],
+  );
+  return (2 * Math.acos(Math.min(1, dot)) * 180) / Math.PI;
+}
+
 export function checkCapsuleInterpenetration(framePose, rigSpec = loadRigSpec()) {
   const fk = computeHandFK(framePose, rigSpec);
   const maxPenetration = rigSpec.animation_limits?.max_penetration_m ?? 0.0045;

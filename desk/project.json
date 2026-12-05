@@ -2,6 +2,8 @@
   "slug": "fingerspelling-asl",
   "title": "ASL Fingerspelling Atlas",
   "archetype": "pose-set",
+  "check_name": "desk-check",
+  "desk_bot_id": 363262555,
   "open": true,
   "visibility": "public",
   "rung": 1,
@@ -10,5 +12,38 @@
   "review_status": "machine-checked",
   "signer_review_required": true,
   "sample_slots": ["a", "b", "c", "l", "y"],
-  "full_set_slot_count": 36
+  "full_set_slot_count": 36,
+  "slots": [
+    {
+      "pattern": "^poses/(?<item>[a-z0-9])/(?<rel>pose\\.json|part\\.json)$",
+      "item_id": "{item}",
+      "kind": "bundle",
+      "max_bytes": 24576,
+      "max_files": 2,
+      "description": "One CC0-1.0 ASL fingerspelling pose bundle under poses/<slot>/ containing only pose.json and part.json (at most 24 KiB total). Format: docs/FORMAT.md."
+    }
+  ],
+  "protected": [
+    "tools/**",
+    ".github/**",
+    "desk/**",
+    "test/**",
+    "docs/**",
+    "src/**",
+    "vendor/**",
+    "thumbs/**",
+    "shots/**",
+    "renders/**",
+    "index.html",
+    "favicon.svg",
+    "reviews.json",
+    "poses/index.json",
+    "poses/speller-bundle.json",
+    "package.json",
+    "README.md",
+    "CONTRIBUTING.md",
+    "LICENSE",
+    "LICENSE-ASSETS",
+    ".gitignore"
+  ]
 }
