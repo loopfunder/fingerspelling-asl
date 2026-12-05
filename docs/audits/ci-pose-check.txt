@@ -1,0 +1,9 @@
+
+> fingerspelling-asl@0.1.0 check
+> node tools/desk-check/local.mjs
+
+ACCEPTED  a (A): CC0-1.0, 48f @ 24fps, hold 14..34, max_pen=3.73mm, FK=A (93.1%)
+ACCEPTED  b (B): CC0-1.0, 48f @ 24fps, hold 14..34, max_pen=0.00mm, FK=B (87.5%)
+ACCEPTED  c (C): CC0-1.0, 48f @ 24fps, hold 14..34, max_pen=0.00mm, FK=C (96.1%)
+ACCEPTED  l (L): CC0-1.0, 48f @ 24fps, hold 14..34, max_pen=0.00mm, FK=L (97.0%)
+ACCEPTED  y (Y): CC0-1.0, 48f @ 24fps, hold 14..34, max_pen=0.00mm, FK=Y (95.1%)
