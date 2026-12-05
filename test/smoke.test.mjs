@@ -72,3 +72,11 @@ test('hand_rig.py and contributor docs expose zero letter-named presets', () => 
     }
   }
 });
+
+test('speller.js uses only THREE symbols exported by vendor/three.mjs', async () => {
+  const THREE = await import(new URL('../vendor/three.mjs', import.meta.url));
+  const src = readFileSync(join(REPO_ROOT, 'src', 'speller.js'), 'utf8');
+  const used = [...new Set([...src.matchAll(/THREE\.([A-Za-z0-9_]+)/g)].map((m) => m[1]))];
+  const missing = used.filter((sym) => !(sym in THREE));
+  assert.deepEqual(missing, [], `Missing vendored Three.js exports: ${missing.join(', ')}`);
+});

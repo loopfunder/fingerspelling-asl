@@ -243,11 +243,10 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
   scene.add(rimLight);
 
   // Dark museum studio floor disc
-  const floorGeo = new THREE.CircleGeometry(1.6, 48);
+  const floorGeo = new THREE.CylinderGeometry(1.6, 1.6, 0.004, 48);
   const floorMat = new THREE.MeshStandardMaterial({ color: 0x10141e, roughness: 0.52, metalness: 0.08 });
   const floor = new THREE.Mesh(floorGeo, floorMat);
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = -0.001;
+  floor.position.y = -0.003;
   floor.receiveShadow = true;
   scene.add(floor);
 
