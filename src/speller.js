@@ -304,6 +304,8 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
     handScene.position.set(bounceOffsetX + mx, my, mz);
   }
 
+  let needsRender = true;
+
   // Orbit camera state (drag to rotate, wheel to zoom)
   const CAMERA_PRESETS = {
     front: { az: 0.0, el: 0.08, dist: 0.72, targetY: 0.25 },
@@ -314,6 +316,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
   const camState = { ...CAMERA_PRESETS.front, dragging: false, lastX: 0, lastY: 0 };
 
   function updateCamera() {
+    needsRender = true;
     const x = camState.dist * Math.cos(camState.el) * Math.sin(camState.az);
     const y = camState.targetY + camState.dist * Math.sin(camState.el);
     const z = camState.dist * Math.cos(camState.el) * Math.cos(camState.az);
@@ -430,6 +433,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
   }
 
   function notify() {
+    needsRender = true;
     if (typeof onStateChange === 'function') {
       const meta = state.activeLetter ? data.letters[state.activeLetter] : null;
       const review = state.activeLetter ? data.reviews.letters?.[state.activeLetter] : null;
@@ -438,7 +442,8 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
   }
 
   function resize() {
-    const rect = canvas.parentElement.getBoundingClientRect();
+    needsRender = true;
+    const rect = canvas.getBoundingClientRect();
     const w = Math.max(320, Math.floor(rect.width));
     const h = Math.max(320, Math.floor(rect.height));
     renderer.setSize(w, h, false);
@@ -453,6 +458,10 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
     requestAnimationFrame(tick);
     const dt = Math.max(0, Math.min(0.05, (now - lastTime) / 1000));
     lastTime = now;
+    // Keep paused/hidden views off the GPU; controls request a fresh frame.
+    if (document.hidden) return;
+    if (state.playing) needsRender = true;
+    if (!needsRender) return;
 
     if (state.mode === 'word' && state.tokens.length > 0) {
       const segDur = state.transitionSec + state.holdSec;
@@ -525,6 +534,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
     }
 
     renderer.render(scene, camera);
+    needsRender = false;
   }
 
   setWord('CAB', { autoPlay: true });

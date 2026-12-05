@@ -348,9 +348,15 @@
     }
     @media (max-width: 720px) {
       .stage-wrap {
+        display: flex;
+        flex-direction: column;
         min-height: 460px;
       }
+      canvas#viewport { height: 460px; flex: none; touch-action: none; }
       .stage-hud {
+        position: static;
+        order: -1;
+        margin: 10px;
         top: 10px;
         left: 10px;
         right: 10px;
@@ -366,6 +372,7 @@
         gap: 10px;
       }
       .big-letter {
+        flex-shrink: 0;
         width: 40px;
         height: 40px;
         font-size: 22px;
