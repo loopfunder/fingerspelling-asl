@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "archetype": "pose-set",
+  "licence": "CC0-1.0",
+  "code_licence": "Apache-2.0",
+  "catalog": "poses",
+  "index": "poses/index.json",
+  "checker": "pose-part.mjs",
+  "stage": "pose-part",
+  "slotKind": "bundle",
+  "probeFile": "part.json",
+  "requireAttestedOriginal": true,
+  "allowedLicences": ["CC0-1.0"],
+  "reviewLedger": "reviews.json",
+  "publicPostingBlockedUntil": "fluent Deaf signer review recorded in reviews.json",
+  "use": {
+    "formats": ["pose.json", "gltf+embedded"],
+    "index": "poses/index.json",
+    "rigSpec": "tools/rig/rig-spec.json",
+    "howToLoad": "Fetch poses/index.json, then load poses/<slot>/pose.json (22-DOF joint angles + keyframes) or poses/<slot>/part.gltf (built on the shared alabaster right-hand rig). Check reviews.json before displaying signer-reviewed status."
+  }
+}

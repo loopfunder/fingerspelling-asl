@@ -1,0 +1,15 @@
+CC0 1.0 Universal (CC0-1.0) Public Domain Dedication
+
+All pose contributions (`poses/*/pose.json`, `poses/*/part.json`, and
+built `poses/*/part.gltf` outputs), manifest files (`poses/index.json`),
+and documentation datasets in this repository are dedicated to the public
+domain under CC0 1.0 Universal:
+
+  https://creativecommons.org/publicdomain/zero/1.0/
+
+To the extent possible under law, each contributor has waived all copyright
+and related or neighboring rights to their submitted pose data, attesting
+original authorship via `"attested_original": true`.
+
+Code in this repository (`tools/`, `src/`, `test/`) is licensed under
+Apache-2.0 (see `LICENSE`). Vendored Three.js is MIT (see `vendor/THREE-LICENSE`).

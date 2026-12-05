@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ASL Fingerspelling — Word Speller (Private Quality Sample)</title>
+  <style>
+    :root {
+      --bg: #0b0e15;
+      --panel: #131824;
+      --panel-border: #232b3e;
+      --text: #ece6db;
+      --muted: #98a2b3;
+      --gold: #d6b070;
+      --gold-soft: rgba(214, 176, 112, 0.14);
+      --amber: #f59e0b;
+      --emerald: #10b981;
+      --danger: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .banner {
+      background: rgba(245, 158, 11, 0.12);
+      border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+      color: #fcd34d;
+      font-size: 13px;
+      padding: 8px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr 370px;
+      flex: 1;
+      min-height: calc(100vh - 38px);
+    }
+    @media (max-width: 920px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .stage-wrap {
+      position: relative;
+      background: radial-gradient(circle at 50% 42%, #181f2f 0%, #0b0e15 74%);
+      min-height: 520px;
+      overflow: hidden;
+    }
+    canvas#viewport {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+    }
+    canvas#viewport:active { cursor: grabbing; }
+    .stage-hud {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+      gap: 12px;
+    }
+    .hud-card {
+      pointer-events: auto;
+      background: rgba(14, 18, 28, 0.84);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 12px 16px;
+    }
+    .active-letter-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .big-letter {
+      width: 54px;
+      height: 54px;
+      border-radius: 10px;
+      background: var(--gold-soft);
+      border: 1px solid var(--gold);
+      color: var(--gold);
+      font-size: 30px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      letter-spacing: 0.02em;
+    }
+    .maker-line { font-size: 14px; font-weight: 600; color: var(--text); }
+    .meta-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 3px 9px;
+      border-radius: 999px;
+      margin-top: 6px;
+    }
+    .badge.machine {
+      background: rgba(245, 158, 11, 0.15);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      color: #fbbf24;
+    }
+    .badge.reviewed {
+      background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      color: #34d399;
+    }
+    .cam-pills {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .cam-pills button {
+      background: rgba(18, 24, 36, 0.86);
+      border: 1px solid var(--panel-border);
+      color: var(--muted);
+      font-size: 12px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .cam-pills button:hover, .cam-pills button.active {
+      color: var(--text);
+      border-color: var(--gold);
+    }
+    .word-tape {
+      position: absolute;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 8px;
+      background: rgba(14, 18, 28, 0.84);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--panel-border);
+      padding: 8px 14px;
+      border-radius: 14px;
+      max-width: 92%;
+      overflow-x: auto;
+    }
+    .tape-char {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 16px;
+      color: var(--muted);
+      border: 1px solid transparent;
+      transition: all 0.18s ease;
+    }
+    .tape-char.active {
+      background: var(--gold-soft);
+      border-color: var(--gold);
+      color: var(--gold);
+      transform: translateY(-2px);
+    }
+    aside.controls {
+      background: var(--panel);
+      border-left: 1px solid var(--panel-border);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      overflow-y: auto;
+    }
+    h1 {
+      margin: 0;
+      font-size: 19px;
+      letter-spacing: -0.01em;
+    }
+    .subtitle {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    label.field-label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .input-row {
+      display: flex;
+      gap: 8px;
+    }
+    input[type="text"] {
+      flex: 1;
+      background: #0c101a;
+      border: 1px solid var(--panel-border);
+      color: var(--text);
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 10px 12px;
+      border-radius: 9px;
+      outline: none;
+    }
+    input[type="text"]:focus { border-color: var(--gold); }
+    button.primary {
+      background: var(--gold);
+      color: #11141c;
+      border: none;
+      font-weight: 700;
+      padding: 0 16px;
+      border-radius: 9px;
+      cursor: pointer;
+    }
+    button.primary:hover { filter: brightness(1.08); }
+    .warn-line {
+      font-size: 12px;
+      color: var(--amber);
+      margin-top: 6px;
+      min-height: 16px;
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .chip {
+      background: #0d121d;
+      border: 1px solid var(--panel-border);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .chip:hover { border-color: var(--gold); color: var(--gold); }
+    .letter-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
+    }
+    .letter-btn {
+      background: #0d121d;
+      border: 1px solid var(--panel-border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 10px 4px;
+      text-align: center;
+      cursor: pointer;
+    }
+    .letter-btn strong { display: block; font-size: 18px; }
+    .letter-btn span { font-size: 10px; color: var(--muted); }
+    .letter-btn:hover, .letter-btn.active {
+      border-color: var(--gold);
+      background: var(--gold-soft);
+    }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #0d121d;
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+    }
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    button.secondary {
+      background: #0d121d;
+      border: 1px solid var(--panel-border);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 9px 12px;
+      border-radius: 9px;
+      cursor: pointer;
+    }
+    button.secondary:hover { border-color: var(--gold); }
+    button.secondary.on {
+      background: var(--gold-soft);
+      border-color: var(--gold);
+      color: var(--gold);
+    }
+    .stats-box {
+      background: #0d121d;
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+    .stats-box strong { color: var(--text); }
+    .hand-tag {
+      position: absolute;
+      bottom: 18px;
+      left: 16px;
+      font-size: 11px;
+      color: var(--muted);
+      background: rgba(14, 18, 28, 0.78);
+      border: 1px solid var(--panel-border);
+      padding: 5px 10px;
+      border-radius: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="banner">
+    <span><strong>PRIVATE QUALITY SAMPLE</strong> · ASL Fingerspelling (`fingerspelling-asl`, 5-letter sample: A, B, C, L, Y)</span>
+    <span>Never posted publicly without fluent Deaf signer review in <code>reviews.json</code></span>
+  </div>
+
+  <div class="layout">
+    <main class="stage-wrap">
+      <canvas id="viewport"></canvas>
+
+      <div class="stage-hud">
+        <div class="hud-card">
+          <div class="active-letter-row">
+            <div class="big-letter" id="hud-letter">C</div>
+            <div>
+              <div class="maker-line">Maker: <span id="hud-maker">~atlas-signer</span></div>
+              <div class="meta-sub" id="hud-meta">CC0-1.0 · attested_original · FK —</div>
+              <div class="badge machine" id="hud-badge">● machine-checked</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="cam-pills" id="cam-pills">
+          <button data-cam="front" class="active">Front Palm</button>
+          <button data-cam="hero">Hero 3/4</button>
+          <button data-cam="opposite">Opposite 3/4</button>
+          <button data-cam="macro">Macro</button>
+        </div>
+      </div>
+
+      <div class="hand-tag" id="hand-tag">Right Hand · Drag to orbit · Scroll to zoom</div>
+      <div class="word-tape" id="word-tape"></div>
+    </main>
+
+    <aside class="controls">
+      <div>
+        <h1>ASL Word Speller</h1>
+        <p class="subtitle">Type a word using merged sample letters (<strong>A, B, C, L, Y</strong>). The shared sculpted alabaster 22-DOF hand interpolates directly between CC0 poses.</p>
+      </div>
+
+      <div>
+        <label class="field-label" for="word-input">Spell a Word</label>
+        <div class="input-row">
+          <input id="word-input" type="text" value="CAB" maxlength="24" autocomplete="off" spellcheck="false" />
+          <button class="primary" id="spell-btn">Spell</button>
+        </div>
+        <div class="warn-line" id="warn-line"></div>
+      </div>
+
+      <div>
+        <label class="field-label">Sample Words (A, B, C, L, Y)</label>
+        <div class="chips" id="word-chips">
+          <button class="chip" data-word="CAB">CAB</button>
+          <button class="chip" data-word="BAY">BAY</button>
+          <button class="chip" data-word="CALL">CALL</button>
+          <button class="chip" data-word="ALL">ALL</button>
+          <button class="chip" data-word="CLAY">CLAY</button>
+          <button class="chip" data-word="BALLY">BALLY</button>
+          <button class="chip" data-word="LAB">LAB</button>
+          <button class="chip" data-word="ABCLY">A·B·C·L·Y</button>
+        </div>
+      </div>
+
+      <div>
+        <label class="field-label">Inspect Individual Letters</label>
+        <div class="letter-grid" id="letter-grid"></div>
+      </div>
+
+      <div class="btn-row">
+        <button class="secondary on" id="play-btn">Pause</button>
+        <button class="secondary" id="mirror-btn">Mirror: Right Hand</button>
+      </div>
+
+      <div class="toggle-row">
+        <span>Playback Speed (<strong id="speed-val">1.0×</strong>)</span>
+        <input id="speed-range" type="range" min="0.4" max="2.0" step="0.1" value="1.0" />
+      </div>
+
+      <div class="stats-box" id="stats-box">
+        Loading shared alabaster rig &amp; pose manifest…
+      </div>
+    </aside>
+  </div>
+
+  <!-- Optional inline data block populated in standalone export (enables zero-CORS file:// opening) -->
+  <script id="speller-inline-data" type="application/json">null</script>
+
+  <script type="module">
+    import { mountWordSpeller } from './src/speller.js';
+
+    async function loadSpellerData() {
+      const inlineEl = document.getElementById('speller-inline-data');
+      if (inlineEl && inlineEl.textContent.trim() !== 'null') {
+        return JSON.parse(inlineEl.textContent);
+      }
+      const res = await fetch('./poses/speller-bundle.json');
+      if (!res.ok) throw new Error(`Failed to fetch poses/speller-bundle.json (${res.status})`);
+      return res.json();
+    }
+
+    const data = await loadSpellerData();
+    const canvas = document.getElementById('viewport');
+    const wordInput = document.getElementById('word-input');
+    const warnLine = document.getElementById('warn-line');
+    const hudLetter = document.getElementById('hud-letter');
+    const hudMaker = document.getElementById('hud-maker');
+    const hudMeta = document.getElementById('hud-meta');
+    const hudBadge = document.getElementById('hud-badge');
+    const wordTape = document.getElementById('word-tape');
+    const letterGrid = document.getElementById('letter-grid');
+    const playBtn = document.getElementById('play-btn');
+    const mirrorBtn = document.getElementById('mirror-btn');
+    const handTag = document.getElementById('hand-tag');
+    const speedRange = document.getElementById('speed-range');
+    const speedVal = document.getElementById('speed-val');
+    const statsBox = document.getElementById('stats-box');
+
+    // Populate individual letter buttons
+    const letterButtons = new Map();
+    for (const L of Object.keys(data.letters).sort()) {
+      const info = data.letters[L];
+      const btn = document.createElement('button');
+      btn.className = 'letter-btn';
+      btn.innerHTML = `<strong>${L}</strong><span>${Math.round((info.fk_confidence || 0) * 100)}% FK</span>`;
+      btn.addEventListener('click', () => {
+        wordInput.value = L;
+        speller.holdSingleLetter(L);
+      });
+      letterGrid.appendChild(btn);
+      letterButtons.set(L, btn);
+    }
+
+    function renderUI(s) {
+      const L = s.activeLetter || '—';
+      hudLetter.textContent = L;
+      if (s.meta) {
+        hudMaker.textContent = s.meta.handle;
+        hudMeta.textContent = `${s.meta.licence} · attested_original · FK ${(s.meta.fk_confidence * 100).toFixed(1)}%`;
+        statsBox.innerHTML = `
+          <div><strong>Slot ${s.meta.slot} (Letter ${L})</strong> — ${s.meta.note}</div>
+          <div style="margin-top:6px;">
+            FK 21-landmark confidence: <strong>${(s.meta.fk_confidence * 100).toFixed(1)}%</strong> ·
+            Max capsule penetration: <strong>${s.meta.worst_penetration_mm.toFixed(2)} mm</strong><br/>
+            Review ledger (<code>reviews.json</code>): <strong>${s.review?.signer_reviewed ? 'signer-reviewed' : 'machine-checked'}</strong>
+          </div>`;
+      }
+      const reviewed = Boolean(s.review?.signer_reviewed);
+      hudBadge.className = `badge ${reviewed ? 'reviewed' : 'machine'}`;
+      hudBadge.textContent = reviewed ? `✓ signer-reviewed (${s.review.reviewer})` : '● machine-checked (awaiting Deaf signer review)';
+
+      warnLine.textContent = s.unsupported.length
+        ? `Skipped unbuilt letters in 5-letter sample: ${s.unsupported.join(', ')} (available: A, B, C, L, Y)`
+        : '';
+
+      // Word tape
+      wordTape.innerHTML = '';
+      s.tokens.forEach((ch, idx) => {
+        const el = document.createElement('div');
+        el.className = `tape-char${idx === s.activeIndex && s.phase !== 'rest' ? ' active' : ''}`;
+        el.textContent = ch;
+        wordTape.appendChild(el);
+      });
+
+      for (const [k, btn] of letterButtons.entries()) {
+        btn.classList.toggle('active', k === L);
+      }
+
+      playBtn.textContent = s.playing ? 'Pause' : 'Play';
+      playBtn.classList.toggle('on', s.playing);
+      mirrorBtn.textContent = s.mirrored ? 'Mirror: Left Hand' : 'Mirror: Right Hand';
+      mirrorBtn.classList.toggle('on', s.mirrored);
+      handTag.textContent = `${s.mirrored ? 'Left Hand (Mirrored)' : 'Right Hand'} · Drag to orbit · Scroll to zoom`;
+      speedVal.textContent = `${s.speed.toFixed(1)}×`;
+    }
+
+    const speller = await mountWordSpeller({ canvas, data, onStateChange: renderUI });
+
+    document.getElementById('spell-btn').addEventListener('click', () => speller.setWord(wordInput.value, { autoPlay: true }));
+    wordInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') speller.setWord(wordInput.value, { autoPlay: true });
+    });
+    document.querySelectorAll('#word-chips .chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        wordInput.value = chip.dataset.word;
+        speller.setWord(chip.dataset.word, { autoPlay: true });
+      });
+    });
+    playBtn.addEventListener('click', () => speller.setPlaying(!playBtn.classList.contains('on')));
+    mirrorBtn.addEventListener('click', () => speller.setMirrored(!mirrorBtn.classList.contains('on')));
+    speedRange.addEventListener('input', () => speller.setSpeed(speedRange.value));
+    document.querySelectorAll('#cam-pills button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#cam-pills button').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        speller.setCameraPreset(btn.dataset.cam);
+      });
+    });
+  </script>
+</body>
+</html>

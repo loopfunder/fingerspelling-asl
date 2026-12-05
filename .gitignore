@@ -1,0 +1,6 @@
+.DS_Store
+node_modules/
+renders/contacts/raw_*/
+renders/readback/*.png
+*.pyc
+__pycache__/

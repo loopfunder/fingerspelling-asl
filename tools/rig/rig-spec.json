@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "units": "metres",
+  "handedness": "right",
+  "coordinate_convention": {
+    "blender_up": "+Z",
+    "palm_facing": "-Y",
+    "radial_thumb_side": "-X",
+    "ulnar_pinky_side": "+X",
+    "euler_order": "XYZ",
+    "finger_extension_axis": "+Z",
+    "flexion_sign": "+X rotates +Z toward -Y (into palm)",
+    "splay_sign": "-Y rotates +Z toward -X (radial/thumb side)"
+  },
+  "pedestal_top_z": 0.088,
+  "forearm_length": 0.160,
+  "forearm_joint_world": [0.0, 0.0, 0.088],
+  "wrist_offset_from_forearm": [0.0, 0.0, 0.160],
+  "palm": {
+    "length": 0.095,
+    "width": 0.084,
+    "thickness": 0.025,
+    "collision_capsule": {
+      "a": [0.0, 0.002, 0.022],
+      "b": [0.0, 0.002, 0.078],
+      "radius": 0.011
+    }
+  },
+  "fingers": {
+    "index": {
+      "mcp_pos": [-0.031, -0.001, 0.092],
+      "lengths": [0.042, 0.026, 0.022],
+      "radius": 0.0094,
+      "capsule_radii": [0.0086, 0.0076, 0.0066]
+    },
+    "middle": {
+      "mcp_pos": [-0.010, 0.0, 0.096],
+      "lengths": [0.047, 0.029, 0.023],
+      "radius": 0.0096,
+      "capsule_radii": [0.0088, 0.0078, 0.0068]
+    },
+    "ring": {
+      "mcp_pos": [0.011, 0.0, 0.093],
+      "lengths": [0.043, 0.026, 0.022],
+      "radius": 0.0091,
+      "capsule_radii": [0.0083, 0.0073, 0.0064]
+    },
+    "pinky": {
+      "mcp_pos": [0.031, -0.001, 0.087],
+      "lengths": [0.034, 0.021, 0.019],
+      "radius": 0.0081,
+      "capsule_radii": [0.0074, 0.0065, 0.0056]
+    }
+  },
+  "thumb": {
+    "base_pos": [-0.040, -0.013, 0.032],
+    "base_rot_deg": [8.0, -6.0, 26.0],
+    "lengths": [0.032, 0.028, 0.024],
+    "radius": 0.0106,
+    "capsule_radii": [0.0096, 0.0086, 0.0074],
+    "cmc_coupling": {
+      "oppose_to_rx": 0.78,
+      "oppose_to_ry": 0.52,
+      "oppose_to_rz": 0.58,
+      "abduct_to_ry": -1.0
+    }
+  },
+  "joint_limits_deg": {
+    "forearm": {
+      "rx": [-30, 30],
+      "ry": [-35, 35],
+      "rz": [-45, 45]
+    },
+    "wrist": {
+      "rx": [-65, 70],
+      "ry": [-35, 35],
+      "rz": [-90, 90]
+    },
+    "index": {
+      "mcp_flex": [-15, 98],
+      "mcp_splay": [-20, 30],
+      "pip": [0, 110],
+      "dip": [0, 85]
+    },
+    "middle": {
+      "mcp_flex": [-15, 98],
+      "mcp_splay": [-20, 20],
+      "pip": [0, 110],
+      "dip": [0, 85]
+    },
+    "ring": {
+      "mcp_flex": [-15, 98],
+      "mcp_splay": [-25, 20],
+      "pip": [0, 110],
+      "dip": [0, 85]
+    },
+    "pinky": {
+      "mcp_flex": [-15, 98],
+      "mcp_splay": [-35, 20],
+      "pip": [0, 110],
+      "dip": [0, 85]
+    },
+    "thumb": {
+      "cmc_oppose": [-10, 92],
+      "cmc_abduct": [-15, 72],
+      "mcp": [-10, 65],
+      "ip": [-10, 80]
+    }
+  },
+  "neutral_hand": {
+    "forearm": [0, 0, 0],
+    "wrist": [0, 0, 0],
+    "thumb": { "cmc_oppose": 18, "cmc_abduct": 14, "mcp": 10, "ip": 8 },
+    "index": { "mcp_flex": 14, "mcp_splay": 3, "pip": 18, "dip": 10 },
+    "middle": { "mcp_flex": 16, "mcp_splay": 0, "pip": 20, "dip": 12 },
+    "ring": { "mcp_flex": 20, "mcp_splay": -2, "pip": 24, "dip": 14 },
+    "pinky": { "mcp_flex": 24, "mcp_splay": -5, "pip": 28, "dip": 16 }
+  },
+  "animation_limits": {
+    "fps": 24,
+    "min_frames": 36,
+    "max_frames": 96,
+    "min_hold_frames": 12,
+    "max_pose_bytes": 16384,
+    "max_bundle_bytes": 24576,
+    "max_penetration_m": 0.0045
+  }
+}

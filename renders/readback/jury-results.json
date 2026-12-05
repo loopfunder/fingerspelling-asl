@@ -1,0 +1,689 @@
+{
+  "detector": "mediapipe.tasks.vision.HandLandmarker",
+  "mediapipe_version": "1.3.0",
+  "model": "hand_landmarker.task",
+  "model_licence": "Apache-2.0",
+  "summary": {
+    "alabaster": {
+      "detected": 0,
+      "total": 15
+    },
+    "skin": {
+      "detected": 15,
+      "total": 15
+    }
+  },
+  "jury_quorum": 3,
+  "jury_min_score": 0.7,
+  "results": {
+    "alabaster": {
+      "A": {
+        "letter": "A",
+        "material": "alabaster",
+        "detected_cameras": 0,
+        "total_cameras": 3,
+        "correct_top1_cameras": 0,
+        "jury": {
+          "accepted": false,
+          "medianScore": 0,
+          "voteCount": 3,
+          "reason": "MediaPipe failed to detect hand in cam_front_0 (alabaster)"
+        },
+        "votes": [
+          {
+            "judge_id": "readback-cam-front-0",
+            "score": 0,
+            "reason": "MediaPipe failed to detect hand in cam_front_0 (alabaster)"
+          },
+          {
+            "judge_id": "readback-cam-radial-p30",
+            "score": 0,
+            "reason": "MediaPipe failed to detect hand in cam_radial_p30 (alabaster)"
+          },
+          {
+            "judge_id": "readback-cam-ulnar-m30",
+            "score": 0,
+            "reason": "MediaPipe failed to detect hand in cam_ulnar_m30 (alabaster)"
+          }
+        ],
+        "cameras": [
+          {
+            "camera": "cam_front_0",
+            "detected": false,
+            "handedness": null,
+            "handedness_score": 0,
+            "predicted": null,
+            "target_score": 0,
+            "top_confidence": 0,
+            "jury_score": 0
+          },
+          {
+            "camera": "cam_radial_p30",
+            "detected": false,
+            "handedness": null,
+            "handedness_score": 0,
+            "predicted": null,
+            "target_score": 0,
+            "top_confidence": 0,
+            "jury_score": 0
+          },
+          {
+            "camera": "cam_ulnar_m30",
+            "detected": false,
+            "handedness": null,
+            "handedness_score": 0,
+            "predicted": null,
+            "target_score": 0,
+            "top_confidence": 0,
+            "jury_score": 0
+          }
+        ]
+      },
+      "B": {
+        "letter": "B",
+        "material": "alabaster",
+        "detected_cameras": 0,
+        "total_cameras": 3,
+        "correct_top1_cameras": 0,
+        "jury": {
+          "accepted": false,
+          "medianScore": 0,
+          "voteCount": 3,
+          "reason": "MediaPipe failed to detect hand in cam_front_0 (alabaster)"
+        },
+        "votes": [
+          {
+            "judge_id": "readback-cam-front-0",
+            "score": 0,
+            "reason": "MediaPipe failed to detect hand in cam_front_0 (alabaster)"
+          },
+          {
+            "judge_id": "readback-cam-radial-p30",
+            "score": 0,
+            "reason": "MediaPipe failed to detect hand in cam_radial_p30 (alabaster)"
+          },
+          {
+            "judge_id": "readback-cam-ulnar-m30",
+            "score": 0,
+            "reason": "MediaPipe failed to detect hand in cam_ulnar_m30 (alabaster)"
+          }
+        ],
+        "cameras": [
+          {
+            "camera": "cam_front_0",
+            "detected": false,
+            "handedness": null,
+            "handedness_score": 0,
+            "predicted": null,
+            "target_score": 0,
+            "top_confidence": 0,
+            "jury_score": 0
+          },
+          {
+            "camera": "cam_radial_p30",
+            "detected": false,
+            "handedness": null,
+            "handedness_score": 0,
+            "predicted": null,
+            "target_score": 0,
+            "top_confidence": 0,
+            "jury_score": 0
+          },
+          {
+            "camera": "cam_ulnar_m30",
+            "detected": false,
+            "handedness": null,
+            "handedness_score": 0,
+            "predicted": null,
+            "target_score": 0,
+            "top_confidence": 0,
+            "jury_score": 0
+          }
+        ]
+      },
+      "C": {
+        "letter": "C",
+        "material": "alabaster",
+        "detected_cameras": 0,
+        "total_cameras": 3,
+        "correct_top1_cameras": 0,
+        "jury": {
+          "accepted": false,
+          "medianScore": 0,
+          "voteCount": 3,
+          "reason": "MediaPipe failed to detect hand in cam_front_0 (alabaster)"
+        },
+        "votes": [
+          {
+            "judge_id": "readback-cam-front-0",
+            "score": 0,
+            "reason": "MediaPipe failed to detect hand in cam_front_0 (alabaster)"
+          },
+          {
+            "judge_id": "readback-cam-radial-p30",
+            "score": 0,
+            "reason": "MediaPipe failed to detect hand in cam_radial_p30 (alabaster)"
+          },
+          {
+            "judge_id": "readback-cam-ulnar-m30",
+            "score": 0,
+            "reason": "MediaPipe failed to detect hand in cam_ulnar_m30 (alabaster)"
+          }
+        ],
+        "cameras": [
+          {
+            "camera": "cam_front_0",
+            "detected": false,
+            "handedness": null,
+            "handedness_score": 0,
+            "predicted": null,
+            "target_score": 0,
+            "top_confidence": 0,
+            "jury_score": 0
+          },
+          {
+            "camera": "cam_radial_p30",
+            "detected": false,
+            "handedness": null,
+            "handedness_score": 0,
+            "predicted": null,
+            "target_score": 0,
+            "top_confidence": 0,
+            "jury_score": 0
+          },
+          {
+            "camera": "cam_ulnar_m30",
+            "detected": false,
+            "handedness": null,
+            "handedness_score": 0,
+            "predicted": null,
+            "target_score": 0,
+            "top_confidence": 0,
+            "jury_score": 0
+          }
+        ]
+      },
+      "L": {
+        "letter": "L",
+        "material": "alabaster",
+        "detected_cameras": 0,
+        "total_cameras": 3,
+        "correct_top1_cameras": 0,
+        "jury": {
+          "accepted": false,
+          "medianScore": 0,
+          "voteCount": 3,
+          "reason": "MediaPipe failed to detect hand in cam_front_0 (alabaster)"
+        },
+        "votes": [
+          {
+            "judge_id": "readback-cam-front-0",
+            "score": 0,
+            "reason": "MediaPipe failed to detect hand in cam_front_0 (alabaster)"
+          },
+          {
+            "judge_id": "readback-cam-radial-p30",
+            "score": 0,
+            "reason": "MediaPipe failed to detect hand in cam_radial_p30 (alabaster)"
+          },
+          {
+            "judge_id": "readback-cam-ulnar-m30",
+            "score": 0,
+            "reason": "MediaPipe failed to detect hand in cam_ulnar_m30 (alabaster)"
+          }
+        ],
+        "cameras": [
+          {
+            "camera": "cam_front_0",
+            "detected": false,
+            "handedness": null,
+            "handedness_score": 0,
+            "predicted": null,
+            "target_score": 0,
+            "top_confidence": 0,
+            "jury_score": 0
+          },
+          {
+            "camera": "cam_radial_p30",
+            "detected": false,
+            "handedness": null,
+            "handedness_score": 0,
+            "predicted": null,
+            "target_score": 0,
+            "top_confidence": 0,
+            "jury_score": 0
+          },
+          {
+            "camera": "cam_ulnar_m30",
+            "detected": false,
+            "handedness": null,
+            "handedness_score": 0,
+            "predicted": null,
+            "target_score": 0,
+            "top_confidence": 0,
+            "jury_score": 0
+          }
+        ]
+      },
+      "Y": {
+        "letter": "Y",
+        "material": "alabaster",
+        "detected_cameras": 0,
+        "total_cameras": 3,
+        "correct_top1_cameras": 0,
+        "jury": {
+          "accepted": false,
+          "medianScore": 0,
+          "voteCount": 3,
+          "reason": "MediaPipe failed to detect hand in cam_front_0 (alabaster)"
+        },
+        "votes": [
+          {
+            "judge_id": "readback-cam-front-0",
+            "score": 0,
+            "reason": "MediaPipe failed to detect hand in cam_front_0 (alabaster)"
+          },
+          {
+            "judge_id": "readback-cam-radial-p30",
+            "score": 0,
+            "reason": "MediaPipe failed to detect hand in cam_radial_p30 (alabaster)"
+          },
+          {
+            "judge_id": "readback-cam-ulnar-m30",
+            "score": 0,
+            "reason": "MediaPipe failed to detect hand in cam_ulnar_m30 (alabaster)"
+          }
+        ],
+        "cameras": [
+          {
+            "camera": "cam_front_0",
+            "detected": false,
+            "handedness": null,
+            "handedness_score": 0,
+            "predicted": null,
+            "target_score": 0,
+            "top_confidence": 0,
+            "jury_score": 0
+          },
+          {
+            "camera": "cam_radial_p30",
+            "detected": false,
+            "handedness": null,
+            "handedness_score": 0,
+            "predicted": null,
+            "target_score": 0,
+            "top_confidence": 0,
+            "jury_score": 0
+          },
+          {
+            "camera": "cam_ulnar_m30",
+            "detected": false,
+            "handedness": null,
+            "handedness_score": 0,
+            "predicted": null,
+            "target_score": 0,
+            "top_confidence": 0,
+            "jury_score": 0
+          }
+        ]
+      }
+    },
+    "skin": {
+      "A": {
+        "letter": "A",
+        "material": "skin",
+        "detected_cameras": 3,
+        "total_cameras": 3,
+        "correct_top1_cameras": 3,
+        "jury": {
+          "accepted": true,
+          "medianScore": 0.952,
+          "voteCount": 3,
+          "reason": null
+        },
+        "votes": [
+          {
+            "judge_id": "readback-cam-front-0",
+            "score": 0.9489,
+            "reason": "Detected A (94.9%, fit 95.1%)"
+          },
+          {
+            "judge_id": "readback-cam-radial-p30",
+            "score": 0.9529,
+            "reason": "Detected A (95.3%, fit 95.2%)"
+          },
+          {
+            "judge_id": "readback-cam-ulnar-m30",
+            "score": 0.9722,
+            "reason": "Detected A (97.2%, fit 95.8%)"
+          }
+        ],
+        "cameras": [
+          {
+            "camera": "cam_front_0",
+            "detected": true,
+            "handedness": "Left",
+            "handedness_score": 0.9793,
+            "predicted": "A",
+            "top_confidence": 0.9489,
+            "target_score": 0.9489,
+            "target_fit": 0.9507,
+            "runner_up": "S",
+            "runner_up_confidence": 0.0209,
+            "jury_score": 0.9489
+          },
+          {
+            "camera": "cam_radial_p30",
+            "detected": true,
+            "handedness": "Left",
+            "handedness_score": 0.9455,
+            "predicted": "A",
+            "top_confidence": 0.9529,
+            "target_score": 0.9529,
+            "target_fit": 0.9517,
+            "runner_up": "S",
+            "runner_up_confidence": 0.0169,
+            "jury_score": 0.9529
+          },
+          {
+            "camera": "cam_ulnar_m30",
+            "detected": true,
+            "handedness": "Left",
+            "handedness_score": 0.9883,
+            "predicted": "A",
+            "top_confidence": 0.9722,
+            "target_score": 0.9722,
+            "target_fit": 0.9583,
+            "runner_up": "S",
+            "runner_up_confidence": 0.0071,
+            "jury_score": 0.9722
+          }
+        ]
+      },
+      "B": {
+        "letter": "B",
+        "material": "skin",
+        "detected_cameras": 3,
+        "total_cameras": 3,
+        "correct_top1_cameras": 3,
+        "jury": {
+          "accepted": true,
+          "medianScore": 0.837,
+          "voteCount": 3,
+          "reason": null
+        },
+        "votes": [
+          {
+            "judge_id": "readback-cam-front-0",
+            "score": 0.8378,
+            "reason": "Detected B (83.8%, fit 62.6%)"
+          },
+          {
+            "judge_id": "readback-cam-radial-p30",
+            "score": 0.4898,
+            "reason": "Detected B (49.0%, fit 47.1%)"
+          },
+          {
+            "judge_id": "readback-cam-ulnar-m30",
+            "score": 0.864,
+            "reason": "Detected B (86.4%, fit 67.2%)"
+          }
+        ],
+        "cameras": [
+          {
+            "camera": "cam_front_0",
+            "detected": true,
+            "handedness": "Right",
+            "handedness_score": 0.8564,
+            "predicted": "B",
+            "top_confidence": 0.8378,
+            "target_score": 0.8378,
+            "target_fit": 0.6265,
+            "runner_up": "C",
+            "runner_up_confidence": 0.0066,
+            "jury_score": 0.8378
+          },
+          {
+            "camera": "cam_radial_p30",
+            "detected": true,
+            "handedness": "Right",
+            "handedness_score": 0.7315,
+            "predicted": "B",
+            "top_confidence": 0.4898,
+            "target_score": 0.4898,
+            "target_fit": 0.4711,
+            "runner_up": "5",
+            "runner_up_confidence": 0.2603,
+            "jury_score": 0.4898
+          },
+          {
+            "camera": "cam_ulnar_m30",
+            "detected": true,
+            "handedness": "Left",
+            "handedness_score": 0.6958,
+            "predicted": "B",
+            "top_confidence": 0.864,
+            "target_score": 0.864,
+            "target_fit": 0.6722,
+            "runner_up": "C",
+            "runner_up_confidence": 0.0018,
+            "jury_score": 0.864
+          }
+        ]
+      },
+      "C": {
+        "letter": "C",
+        "material": "skin",
+        "detected_cameras": 3,
+        "total_cameras": 3,
+        "correct_top1_cameras": 3,
+        "jury": {
+          "accepted": false,
+          "medianScore": 0.667,
+          "voteCount": 3,
+          "reason": "Detected C (64.3%, fit 35.0%)"
+        },
+        "votes": [
+          {
+            "judge_id": "readback-cam-front-0",
+            "score": 0.6434,
+            "reason": "Detected C (64.3%, fit 35.0%)"
+          },
+          {
+            "judge_id": "readback-cam-radial-p30",
+            "score": 0.6678,
+            "reason": "Detected C (66.8%, fit 43.4%)"
+          },
+          {
+            "judge_id": "readback-cam-ulnar-m30",
+            "score": 0.9306,
+            "reason": "Detected C (93.1%, fit 82.4%)"
+          }
+        ],
+        "cameras": [
+          {
+            "camera": "cam_front_0",
+            "detected": true,
+            "handedness": "Right",
+            "handedness_score": 0.9153,
+            "predicted": "C",
+            "top_confidence": 0.6434,
+            "target_score": 0.6434,
+            "target_fit": 0.3499,
+            "runner_up": "O",
+            "runner_up_confidence": 0.0178,
+            "jury_score": 0.6434
+          },
+          {
+            "camera": "cam_radial_p30",
+            "detected": true,
+            "handedness": "Left",
+            "handedness_score": 0.6707,
+            "predicted": "C",
+            "top_confidence": 0.6678,
+            "target_score": 0.6678,
+            "target_fit": 0.4335,
+            "runner_up": "O",
+            "runner_up_confidence": 0.0452,
+            "jury_score": 0.6678
+          },
+          {
+            "camera": "cam_ulnar_m30",
+            "detected": true,
+            "handedness": "Left",
+            "handedness_score": 0.5728,
+            "predicted": "C",
+            "top_confidence": 0.9306,
+            "target_score": 0.9306,
+            "target_fit": 0.8236,
+            "runner_up": "O",
+            "runner_up_confidence": 0.0016,
+            "jury_score": 0.9306
+          }
+        ]
+      },
+      "L": {
+        "letter": "L",
+        "material": "skin",
+        "detected_cameras": 3,
+        "total_cameras": 3,
+        "correct_top1_cameras": 2,
+        "jury": {
+          "accepted": true,
+          "medianScore": 0.927,
+          "voteCount": 3,
+          "reason": null
+        },
+        "votes": [
+          {
+            "judge_id": "readback-cam-front-0",
+            "score": 0.927,
+            "reason": "Detected L (92.7%, fit 80.7%)"
+          },
+          {
+            "judge_id": "readback-cam-radial-p30",
+            "score": 0.3185,
+            "reason": "Predicted D (32.3%) instead of L (31.9%)"
+          },
+          {
+            "judge_id": "readback-cam-ulnar-m30",
+            "score": 0.9469,
+            "reason": "Detected L (94.7%, fit 85.8%)"
+          }
+        ],
+        "cameras": [
+          {
+            "camera": "cam_front_0",
+            "detected": true,
+            "handedness": "Left",
+            "handedness_score": 0.986,
+            "predicted": "L",
+            "top_confidence": 0.927,
+            "target_score": 0.927,
+            "target_fit": 0.8073,
+            "runner_up": "D",
+            "runner_up_confidence": 0.0002,
+            "jury_score": 0.927
+          },
+          {
+            "camera": "cam_radial_p30",
+            "detected": true,
+            "handedness": "Left",
+            "handedness_score": 0.9369,
+            "predicted": "D",
+            "top_confidence": 0.3226,
+            "target_score": 0.3185,
+            "target_fit": 0.3224,
+            "runner_up": "L",
+            "runner_up_confidence": 0.3185,
+            "jury_score": 0.3185
+          },
+          {
+            "camera": "cam_ulnar_m30",
+            "detected": true,
+            "handedness": "Left",
+            "handedness_score": 0.9901,
+            "predicted": "L",
+            "top_confidence": 0.9469,
+            "target_score": 0.9469,
+            "target_fit": 0.8581,
+            "runner_up": "D",
+            "runner_up_confidence": 0.0003,
+            "jury_score": 0.9469
+          }
+        ]
+      },
+      "Y": {
+        "letter": "Y",
+        "material": "skin",
+        "detected_cameras": 3,
+        "total_cameras": 3,
+        "correct_top1_cameras": 3,
+        "jury": {
+          "accepted": true,
+          "medianScore": 0.789,
+          "voteCount": 3,
+          "reason": null
+        },
+        "votes": [
+          {
+            "judge_id": "readback-cam-front-0",
+            "score": 0.7553,
+            "reason": "Detected Y (75.5%, fit 50.8%)"
+          },
+          {
+            "judge_id": "readback-cam-radial-p30",
+            "score": 0.7897,
+            "reason": "Detected Y (79.0%, fit 60.6%)"
+          },
+          {
+            "judge_id": "readback-cam-ulnar-m30",
+            "score": 0.8318,
+            "reason": "Detected Y (83.2%, fit 62.6%)"
+          }
+        ],
+        "cameras": [
+          {
+            "camera": "cam_front_0",
+            "detected": true,
+            "handedness": "Left",
+            "handedness_score": 0.853,
+            "predicted": "Y",
+            "top_confidence": 0.7553,
+            "target_score": 0.7553,
+            "target_fit": 0.5085,
+            "runner_up": "C",
+            "runner_up_confidence": 0.0233,
+            "jury_score": 0.7553
+          },
+          {
+            "camera": "cam_radial_p30",
+            "detected": true,
+            "handedness": "Left",
+            "handedness_score": 0.9419,
+            "predicted": "Y",
+            "top_confidence": 0.7897,
+            "target_score": 0.7897,
+            "target_fit": 0.6055,
+            "runner_up": "I",
+            "runner_up_confidence": 0.0296,
+            "jury_score": 0.7897
+          },
+          {
+            "camera": "cam_ulnar_m30",
+            "detected": true,
+            "handedness": "Left",
+            "handedness_score": 0.9816,
+            "predicted": "Y",
+            "top_confidence": 0.8318,
+            "target_score": 0.8318,
+            "target_fit": 0.6263,
+            "runner_up": "C",
+            "runner_up_confidence": 0.0078,
+            "jury_score": 0.8318
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "fingerspelling-asl",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ASL Fingerspelling quality sample (pose-set archetype): CC0 22-DOF right-hand poses, deterministic 21-landmark FK classifier, Cycles Quality Gauntlet renders, and interactive Three.js Word Speller. Strictly private pending fluent Deaf signer review.",
+  "scripts": {
+    "test": "node --test 'test/*.test.mjs'",
+    "check": "node tools/desk-check/local.mjs",
+    "jury": "node tools/desk-check/jury-readback.mjs",
+    "serve": "python3 -m http.server 8080"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "license": "Apache-2.0"
+}

@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "policy": "Owner-only endorsement ledger. Fingerspelling letters MUST NOT be posted publicly until a fluent Deaf signer reviews and signs off on each letter here.",
+  "letters": {
+    "A": {
+      "slot": "a",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "B": {
+      "slot": "b",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "C": {
+      "slot": "c",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "L": {
+      "slot": "l",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "Y": {
+      "slot": "y",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    }
+  }
+}
