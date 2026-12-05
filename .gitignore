@@ -4,3 +4,6 @@ renders/contacts/raw_*/
 renders/readback/*.png
 *.pyc
 __pycache__/
+/_site/
+/dist/
+/catalog.json

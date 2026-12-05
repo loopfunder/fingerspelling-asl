@@ -1,0 +1,39 @@
+{
+  "schema": "loopfunder-remix-project-v1",
+  "kind": "pose-set",
+  "slug": "fingerspelling-asl",
+  "title": "ASL Fingerspelling Atlas",
+  "site_base": "https://loopfunder.github.io/fingerspelling-asl/",
+  "repo_url": "https://github.com/loopfunder/fingerspelling-asl",
+  "catalog": "poses",
+  "id_pattern": "^(?:[a-z0-9])$",
+  "id_first": "a",
+  "id_last": "y",
+  "words": {
+    "item_one": "pose slot",
+    "built_one": "pose",
+    "built_many": "poses",
+    "whole_name": "pose set"
+  },
+  "licence": {
+    "assets": "CC0-1.0",
+    "allowed": [
+      "CC0-1.0"
+    ],
+    "code": "Apache-2.0",
+    "credit": "optional",
+    "summary": "Every piece is CC0-1.0 public domain: use, change and sell it with no conditions. Credit is optional; a suggested line is given.",
+    "credit_line": "poses from ASL Fingerspelling Atlas (Loopfunder) by their credited makers, CC0-1.0.",
+    "credits_intro": [
+      "Every piece below is dedicated to the public domain under CC0-1.0.",
+      "You may use, change and sell it with no conditions. Credit is optional; a suggested line:"
+    ],
+    "files": [
+      "LICENSE",
+      "LICENSE-ASSETS"
+    ]
+  },
+  "rig_spec": "tools/rig/rig-spec.json",
+  "review_ledger": "reviews.json",
+  "signer_review_required": true
+}
