@@ -9,6 +9,9 @@ import * as THREE from '../vendor/three.mjs';
 // Vertical field of view of the speller camera, and how much room is left around the hand.
 export const CAMERA_VFOV_DEG = 36;
 export const FRAME_MARGIN = 1.18;
+export const DEFAULT_TRANSITION_SEC = 0.36;
+export const DEFAULT_HOLD_SEC = 0.74;
+export const DEFAULT_TAIL_SEC = 0.55;
 
 // Size of the WebGL drawing buffer for a canvas shown at cssW x cssH CSS pixels.
 // Both sides use the same ratio, so the drawing always has the shape of its box.
@@ -30,11 +33,11 @@ export function fitCameraDistance({ radius, vfovDeg = CAMERA_VFOV_DEG, aspect = 
   return (radius * margin) / Math.sin(half);
 }
 
-function easeInOutCubic(t) {
+export function easeInOutCubic(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
-function sampleMotionPath(points, u) {
+export function sampleMotionPath(points, u) {
   if (!Array.isArray(points) || points.length < 2) return [0, 0, 0];
   const clamped = Math.max(0, Math.min(1, u));
   const scaled = clamped * (points.length - 1);
@@ -47,6 +50,174 @@ function sampleMotionPath(points, u) {
     a[1] + (b[1] - a[1]) * frac,
     a[2] + (b[2] - a[2]) * frac,
   ];
+}
+
+export function timelineDuration(letterCount, {
+  transitionSec = DEFAULT_TRANSITION_SEC,
+  holdSec = DEFAULT_HOLD_SEC,
+  tailSec = DEFAULT_TAIL_SEC,
+} = {}) {
+  if (!letterCount || letterCount <= 0) return 0;
+  return (transitionSec + holdSec) * letterCount + tailSec;
+}
+
+// Pure timeline evaluator shared by live WebGL playback and deterministic clip export.
+export function evaluateWordTimeline(letters, elapsed, {
+  transitionSec = DEFAULT_TRANSITION_SEC,
+  holdSec = DEFAULT_HOLD_SEC,
+  tailSec = DEFAULT_TAIL_SEC,
+  getMotionPath = null,
+} = {}) {
+  const count = Array.isArray(letters) ? letters.length : 0;
+  if (count === 0) {
+    return {
+      fromKey: 'NEUTRAL',
+      toKey: 'NEUTRAL',
+      alpha: 1,
+      bounceOffsetX: 0,
+      motionOffset: null,
+      activeIndex: 0,
+      activeLetter: null,
+      phase: 'rest',
+      progress: 0,
+      totalDur: 0,
+    };
+  }
+  const segDur = transitionSec + holdSec;
+  const totalDur = segDur * count + tailSec;
+  const t = Math.max(0, Math.min(totalDur, Number(elapsed) || 0));
+  const progress = totalDur > 0 ? Math.max(0, Math.min(1, t / totalDur)) : 1;
+  const lookupPath = typeof getMotionPath === 'function' ? getMotionPath : () => null;
+
+  if (t < segDur * count) {
+    const idx = Math.min(count - 1, Math.floor(t / segDur));
+    const localT = t - idx * segDur;
+    const curr = letters[idx];
+    const prev = idx === 0 ? 'NEUTRAL' : letters[idx - 1];
+    const isRepeat = idx > 0 && curr === prev;
+
+    if (localT < transitionSec - 1e-9) {
+      const u = transitionSec > 0 ? localT / transitionSec : 1;
+      const prevPath = lookupPath(prev);
+      let motionOffset = null;
+      if (prevPath) {
+        const endPt = prevPath[prevPath.length - 1];
+        const fade = 1 - easeInOutCubic(u);
+        motionOffset = [endPt[0] * fade, endPt[1] * fade, endPt[2] * fade];
+      }
+      if (isRepeat) {
+        const dip = Math.sin(u * Math.PI);
+        return {
+          fromKey: curr,
+          toKey: 'NEUTRAL',
+          alpha: dip * 0.24,
+          bounceOffsetX: dip * 0.022,
+          motionOffset,
+          activeIndex: idx,
+          activeLetter: curr,
+          phase: 'transition',
+          progress,
+          totalDur,
+        };
+      }
+      return {
+        fromKey: prev,
+        toKey: curr,
+        alpha: u,
+        bounceOffsetX: 0,
+        motionOffset,
+        activeIndex: idx,
+        activeLetter: curr,
+        phase: 'transition',
+        progress,
+        totalDur,
+      };
+    }
+
+    const holdU = holdSec > 0 ? Math.max(0, Math.min(1, (localT - transitionSec) / holdSec)) : 1;
+    const currPath = lookupPath(curr);
+    const motionOffset = currPath ? sampleMotionPath(currPath, easeInOutCubic(holdU)) : null;
+    return {
+      fromKey: curr,
+      toKey: curr,
+      alpha: 1,
+      bounceOffsetX: 0,
+      motionOffset,
+      activeIndex: idx,
+      activeLetter: curr,
+      phase: 'hold',
+      progress,
+      totalDur,
+    };
+  }
+
+  const tailU = tailSec > 0 ? (t - segDur * count) / tailSec : 1;
+  const lastChar = letters[count - 1];
+  const lastPath = lookupPath(lastChar);
+  let motionOffset = null;
+  if (lastPath) {
+    const endPt = lastPath[lastPath.length - 1];
+    const fade = Math.max(0, 1 - easeInOutCubic(Math.min(1, tailU * 1.4)));
+    motionOffset = [endPt[0] * fade, endPt[1] * fade, endPt[2] * fade];
+  }
+  return {
+    fromKey: lastChar,
+    toKey: 'NEUTRAL',
+    alpha: Math.min(1, tailU * 1.4),
+    bounceOffsetX: 0,
+    motionOffset,
+    activeIndex: count - 1,
+    activeLetter: lastChar,
+    phase: 'rest',
+    progress,
+    totalDur,
+  };
+}
+
+// Builds a deterministic frame schedule (timestamps + centisecond delays) for GIF export:
+// dense samples during transitions and dynamic J/Z motion paths, compact holds on static poses.
+export function sampleClipSchedule(letters, {
+  speed = 1.0,
+  transitionSec = DEFAULT_TRANSITION_SEC,
+  holdSec = DEFAULT_HOLD_SEC,
+  tailSec = DEFAULT_TAIL_SEC,
+  hasMotionPath = null,
+} = {}) {
+  const count = Array.isArray(letters) ? letters.length : 0;
+  if (count === 0) return [];
+  const safeSpeed = Math.max(0.4, Math.min(2.2, Number(speed) || 1.0));
+  const segDur = transitionSec + holdSec;
+  const totalDur = segDur * count + tailSec;
+  const isDynamic = typeof hasMotionPath === 'function' ? hasMotionPath : (ch) => ch === 'J' || ch === 'Z';
+
+  // Keep total frames compact even for long 24-character words.
+  const transSteps = count > 10 ? 3 : 5;
+  const staticHoldSteps = count > 12 ? 1 : 2;
+  const dynamicHoldSteps = count > 12 ? 5 : 7;
+  const tailSteps = count > 12 ? 3 : 4;
+
+  const times = [];
+  for (let i = 0; i < count; i++) {
+    const segStart = i * segDur;
+    for (let s = 0; s < transSteps; s++) {
+      times.push(segStart + (s / transSteps) * transitionSec);
+    }
+    const holdSteps = isDynamic(letters[i]) ? dynamicHoldSteps : staticHoldSteps;
+    for (let s = 0; s < holdSteps; s++) {
+      times.push(segStart + transitionSec + (s / holdSteps) * holdSec);
+    }
+  }
+  const tailStart = count * segDur;
+  for (let s = 0; s < tailSteps; s++) {
+    times.push(tailStart + (s / tailSteps) * tailSec);
+  }
+
+  return times.map((t, idx) => {
+    const nextT = idx + 1 < times.length ? times[idx + 1] : totalDur;
+    const realMs = ((nextT - t) / safeSpeed) * 1000;
+    const delayCs = Math.max(4, Math.round(realMs / 10));
+    return { elapsed: t, delayCs };
+  });
 }
 
 // Minimal self-contained glTF 2.0 embedded loader (zero external CDN deps, supports
@@ -557,8 +728,48 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
 
   // Seconds one pass of the current word takes at the current speed.
   function passSeconds() {
-    const segDur = state.transitionSec + state.holdSec;
-    return (segDur * state.tokens.length + 0.55) / state.speed;
+    return timelineDuration(state.tokens.length, {
+      transitionSec: state.transitionSec,
+      holdSec: state.holdSec,
+      tailSec: DEFAULT_TAIL_SEC,
+    }) / state.speed;
+  }
+
+  function getClipSchedule() {
+    return sampleClipSchedule(state.tokens, {
+      speed: state.speed,
+      transitionSec: state.transitionSec,
+      holdSec: state.holdSec,
+      tailSec: DEFAULT_TAIL_SEC,
+      hasMotionPath: (ch) => Boolean(getMotionPath(ch)),
+    });
+  }
+
+  function blitCanvasTo(ctx, x, y, w, h) {
+    const sw = canvas.width;
+    const sh = canvas.height;
+    const scale = Math.min(sw / w, sh / h);
+    const cw = w * scale;
+    const ch = h * scale;
+    ctx.drawImage(canvas, (sw - cw) / 2, (sh - ch) / 2, cw, ch, x, y, w, h);
+  }
+
+  // Deterministically renders one timeline frame (for animated GIF export) into a 2D context.
+  function renderTimelineFrame(elapsed, ctx, x, y, w, h) {
+    if (!state.tokens.length) return null;
+    setFrameGoal(state.tokens, { snap: true });
+    updateCamera();
+    const step = evaluateWordTimeline(state.tokens, elapsed, {
+      transitionSec: state.transitionSec,
+      holdSec: state.holdSec,
+      tailSec: DEFAULT_TAIL_SEC,
+      getMotionPath,
+    });
+    applyPoseBlend(step.fromKey, step.toKey, step.alpha, step.bounceOffsetX, step.motionOffset);
+    renderer.render(scene, camera);
+    blitCanvasTo(ctx, x, y, w, h);
+    needsRender = true;
+    return step;
   }
 
   // Draws one letter, held, into a 2D context (for the "Save picture" strip). The frame is
@@ -568,19 +779,24 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
     const motion = getMotionPath(letter);
     applyPoseBlend(letter, letter, 1, 0, motion ? sampleMotionPath(motion, 1) : null);
     renderer.render(scene, camera);
-    const sw = canvas.width;
-    const sh = canvas.height;
-    const scale = Math.min(sw / w, sh / h);
-    const cw = w * scale;
-    const ch = h * scale;
-    ctx.drawImage(canvas, (sw - cw) / 2, (sh - ch) / 2, cw, ch, x, y, w, h);
+    blitCanvasTo(ctx, x, y, w, h);
     needsRender = true;
     return true;
   }
 
-  // Put the hand back after renderLetterTo() drew other letters.
+  // Put the hand back after renderLetterTo() or renderTimelineFrame() drew other poses.
   function restorePose() {
-    if (state.mode === 'single' && state.activeLetter) applyPoseBlend(state.activeLetter, state.activeLetter, 1, 0);
+    if (state.mode === 'single' && state.activeLetter) {
+      applyPoseBlend(state.activeLetter, state.activeLetter, 1, 0);
+    } else if (state.tokens.length) {
+      const step = evaluateWordTimeline(state.tokens, state.elapsed, {
+        transitionSec: state.transitionSec,
+        holdSec: state.holdSec,
+        tailSec: DEFAULT_TAIL_SEC,
+        getMotionPath,
+      });
+      applyPoseBlend(step.fromKey, step.toKey, step.alpha, step.bounceOffsetX, step.motionOffset);
+    }
     needsRender = true;
   }
 
@@ -620,9 +836,19 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
     if (state.playing) needsRender = true;
     if (!needsRender) return;
 
+    let frameMeta = {
+      activeIndex: state.activeIndex,
+      activeLetter: state.activeLetter,
+      phase: state.phase,
+      progress: 0,
+    };
+
     if (state.mode === 'word' && state.tokens.length > 0) {
-      const segDur = state.transitionSec + state.holdSec;
-      const totalDur = segDur * state.tokens.length + 0.55; // trailing return-to-neutral breath
+      const totalDur = timelineDuration(state.tokens.length, {
+        transitionSec: state.transitionSec,
+        holdSec: state.holdSec,
+        tailSec: DEFAULT_TAIL_SEC,
+      });
       if (state.playing) {
         state.elapsed += dt * state.speed;
         if (state.elapsed >= totalDur) {
@@ -631,68 +857,29 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
         }
       }
 
-      if (state.elapsed < segDur * state.tokens.length) {
-        const idx = Math.min(state.tokens.length - 1, Math.floor(state.elapsed / segDur));
-        const localT = state.elapsed - idx * segDur;
-        const curr = state.tokens[idx];
-        const prev = idx === 0 ? 'NEUTRAL' : state.tokens[idx - 1];
-        const isRepeat = idx > 0 && curr === prev;
-
-        if (localT < state.transitionSec) {
-          const u = localT / state.transitionSec;
-          const prevPath = getMotionPath(prev);
-          let motionOffset = null;
-          if (prevPath) {
-            const endPt = prevPath[prevPath.length - 1];
-            const fade = 1 - easeInOutCubic(u);
-            motionOffset = [endPt[0] * fade, endPt[1] * fade, endPt[2] * fade];
-          }
-          if (isRepeat) {
-            // Double-letter ASL articulation (e.g., CALL / ALL): slight lateral slide & gentle dip
-            const dip = Math.sin(u * Math.PI);
-            applyPoseBlend(curr, 'NEUTRAL', dip * 0.24, dip * 0.022, motionOffset);
-          } else {
-            applyPoseBlend(prev, curr, u, 0, motionOffset);
-          }
-          if (state.activeIndex !== idx || state.phase !== 'transition') {
-            state.activeIndex = idx;
-            state.activeLetter = curr;
-            state.phase = 'transition';
-            notify();
-          }
-        } else {
-          const holdU = Math.max(0, Math.min(1, (localT - state.transitionSec) / state.holdSec));
-          const currPath = getMotionPath(curr);
-          const motionOffset = currPath ? sampleMotionPath(currPath, easeInOutCubic(holdU)) : null;
-          applyPoseBlend(curr, curr, 1, 0, motionOffset);
-          if (state.activeIndex !== idx || state.phase !== 'hold') {
-            state.activeIndex = idx;
-            state.activeLetter = curr;
-            state.phase = 'hold';
-            notify();
-          }
-        }
-      } else {
-        const tailU = (state.elapsed - segDur * state.tokens.length) / 0.55;
-        const lastChar = state.tokens[state.tokens.length - 1];
-        const lastPath = getMotionPath(lastChar);
-        let motionOffset = null;
-        if (lastPath) {
-          const endPt = lastPath[lastPath.length - 1];
-          const fade = Math.max(0, 1 - easeInOutCubic(Math.min(1, tailU * 1.4)));
-          motionOffset = [endPt[0] * fade, endPt[1] * fade, endPt[2] * fade];
-        }
-        applyPoseBlend(lastChar, 'NEUTRAL', Math.min(1, tailU * 1.4), 0, motionOffset);
-        if (state.phase !== 'rest') {
-          state.phase = 'rest';
-          notify();
-        }
+      const step = evaluateWordTimeline(state.tokens, state.elapsed, {
+        transitionSec: state.transitionSec,
+        holdSec: state.holdSec,
+        tailSec: DEFAULT_TAIL_SEC,
+        getMotionPath,
+      });
+      applyPoseBlend(step.fromKey, step.toKey, step.alpha, step.bounceOffsetX, step.motionOffset);
+      if (
+        state.activeIndex !== step.activeIndex
+        || state.activeLetter !== step.activeLetter
+        || state.phase !== step.phase
+      ) {
+        state.activeIndex = step.activeIndex;
+        state.activeLetter = step.activeLetter;
+        state.phase = step.phase;
+        notify();
       }
+      frameMeta = step;
     }
 
     renderer.render(scene, camera);
     needsRender = false;
-    if (typeof onFrame === 'function') onFrame(canvas);
+    if (typeof onFrame === 'function') onFrame(canvas, frameMeta);
   }
 
   setWord('CAB', { autoPlay: true });
@@ -709,9 +896,13 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
     setCameraPreset,
     restart,
     passSeconds,
+    getClipSchedule,
+    renderTimelineFrame,
     renderLetterTo,
     restorePose,
     getWord: () => state.word,
     getTokens: () => [...state.tokens],
+    getSpeed: () => state.speed,
+    isMirrored: () => state.mirrored,
   };
 }
