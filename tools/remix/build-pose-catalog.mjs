@@ -1,6 +1,7 @@
 // Build catalog.json for a pose-set project (schema: loopfunder-pose-catalog-v1).
 //
-//   node tools/remix/build-pose-catalog.mjs --site _site --out _site/catalog.json
+//   node tools/remix/fetch-desk-credits.mjs --out _site/credits.json
+//   node tools/remix/build-pose-catalog.mjs --site _site --credits _site/credits.json --out _site/catalog.json
 //
 // Lists the shared rig (spec and optional glTF/GLB) and every built pose entry with SHA-256 hashes,
 // keyframe counts, maker credit, licence, optional review status, and thumbnail when present.
@@ -8,9 +9,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  CATALOG_DIR, creditRequired, findThumbnail, gitCommit, gltfToGlb, isMainModule, LICENCE, licenceUrl, parseGlb,
-  PIECE_ID, PROJECT, PROJECT_SLUG, PROJECT_TITLE, REPO_URL, resolveMakerFromGit, resolveMakerFromMeta, sha256,
-  SITE_BASE, stableStringify,
+  assertCleanMaker, assertCreditMatchesMaker, CATALOG_DIR, creditRequired, findThumbnail, gitCommit, gltfToGlb,
+  isMainModule, LICENCE, loadDeskCredits, parseGlb, PIECE_ID, pieceCredit, PROJECT, PROJECT_SLUG, PROJECT_TITLE,
+  readGitIdentityNames, REPO_URL, resolveMakerFromMeta, sha256, SITE_BASE, stableStringify,
 } from './lib.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -18,11 +19,6 @@ const POSE_FILE = PROJECT.pose_file ?? 'pose.json';
 const META_FILE = PROJECT.meta_file ?? 'part.json';
 const RIG_SPEC_PATH = PROJECT.rig_spec ?? 'tools/rig/rig-spec.json';
 const REVIEW_LEDGER_PATH = PROJECT.review_ledger ?? 'reviews.json';
-
-function pieceCredit({ title, maker, licence }) {
-  const url = creditRequired(licence) ? licenceUrl(licence) : undefined;
-  return `${title} by ${maker ?? 'Loopfunder contributors'}, ${PROJECT_TITLE}, ${licence}${url ? ` (${url})` : ''}`;
-}
 
 function fileEntry(rel, abs, served, baseUrl) {
   const buf = readFileSync(abs);
@@ -78,16 +74,27 @@ function loadRigInfo({ root, siteDir, baseUrl }) {
   return Object.keys(rig).length ? rig : undefined;
 }
 
-export function buildPoseCatalog({ root = ROOT, siteDir, commit, baseUrl = SITE_BASE }) {
+export function buildPoseCatalog({
+  root = ROOT,
+  siteDir,
+  commit,
+  baseUrl = SITE_BASE,
+  credits = null,
+  creditsPath = null,
+  allowUnverifiedMakers = false,
+}) {
   if (!/^[0-9a-f]{40}$/.test(commit ?? '')) throw new Error('commit must be a full 40-character sha');
   const ids = poseIds(root);
   const indexPath = join(root, CATALOG_DIR, 'index.json');
   const index = existsSync(indexPath) ? JSON.parse(readFileSync(indexPath, 'utf8')) : null;
   const indexById = new Map();
-  for (const row of index?.pieces ?? index?.items ?? []) {
+  for (const row of index?.pieces ?? index?.items ?? index?.slots ?? []) {
     const key = row?.slot ?? row?.id ?? row?.item_id;
     if (typeof key === 'string') indexById.set(key, row);
   }
+
+  const creditsMap = credits instanceof Map ? credits : loadDeskCredits(root, creditsPath);
+  const gitNames = allowUnverifiedMakers ? [] : readGitIdentityNames(root);
 
   const reviews = loadReviewLedger(root);
   const reviewBySlot = new Map();
@@ -133,9 +140,17 @@ export function buildPoseCatalog({ root = ROOT, siteDir, commit, baseUrl = SITE_
     }
 
     const licence = meta.licence ?? idx?.licence ?? LICENCE.allowed[0];
-    const maker = resolveMakerFromMeta(meta) ?? idx?.handle ?? idx?.builder ?? resolveMakerFromGit(root, poseRel);
+    const deskCredit = creditsMap.get(id) ?? null;
+    const maker = deskCredit?.maker ?? idx?.builder ?? idx?.handle ?? resolveMakerFromMeta(meta) ?? null;
+    const verifiedDeskMaker = Boolean(deskCredit?.maker);
+    if (!allowUnverifiedMakers) {
+      assertCleanMaker(maker, { gitNames, verifiedDeskMaker, context: id });
+    }
     const label = meta.letter ?? poseDoc.letter ?? meta.title ?? id.toUpperCase();
     const title = meta.title ?? (meta.letter ? `${PROJECT_TITLE}: ${meta.letter}` : `Pose ${label}`);
+    const credit = pieceCredit({ title, maker, projectTitle: PROJECT_TITLE, licence });
+    assertCreditMatchesMaker({ maker, credit, context: id });
+
     const keyframes = Array.isArray(poseDoc.keyframes) ? poseDoc.keyframes.length : undefined;
     const frameCount = Number.isSafeInteger(poseDoc.frame_count) ? poseDoc.frame_count : undefined;
     const fps = Number.isFinite(poseDoc.fps) ? poseDoc.fps : undefined;
@@ -149,9 +164,9 @@ export function buildPoseCatalog({ root = ROOT, siteDir, commit, baseUrl = SITE_
       label,
       title,
       note: meta.note,
-      maker: maker ?? null,
+      maker,
       licence,
-      credit: pieceCredit({ title, maker, licence }),
+      credit,
       credit_required: creditRequired(licence),
       fps,
       frame_count: frameCount,
@@ -224,6 +239,8 @@ if (isMainModule(import.meta.url)) {
       siteDir,
       commit: opt('--commit') ?? gitCommit(ROOT),
       baseUrl: opt('--base', SITE_BASE),
+      creditsPath: opt('--credits', null),
+      allowUnverifiedMakers: argv.includes('--allow-unverified-makers'),
     });
     const text = poseCatalogText(catalog);
     if (argv.includes('--check')) {

@@ -46,7 +46,8 @@ jobs:
         if: ${{ !github.event.repository.private }}
         run: |
           set -euo pipefail
-          node tools/remix/build-pose-catalog.mjs --site _site --out _site/catalog.json
+          node tools/remix/fetch-desk-credits.mjs --out _site/credits.json || cp desk/credits.json _site/credits.json
+          node tools/remix/build-pose-catalog.mjs --site _site --credits _site/credits.json --out _site/catalog.json
 
       - uses: actions/upload-pages-artifact@v3
         if: ${{ !github.event.repository.private }}

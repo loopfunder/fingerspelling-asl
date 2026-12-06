@@ -1,0 +1,37 @@
+{
+  "items": {
+    "a": {
+      "maker": "~atlas-signer",
+      "makers": [
+        "~atlas-signer"
+      ]
+    },
+    "b": {
+      "maker": "~atlas-signer",
+      "makers": [
+        "~atlas-signer"
+      ]
+    },
+    "c": {
+      "maker": "~atlas-signer",
+      "makers": [
+        "~atlas-signer"
+      ]
+    },
+    "l": {
+      "maker": "~atlas-signer",
+      "makers": [
+        "~atlas-signer"
+      ]
+    },
+    "y": {
+      "maker": "~atlas-signer",
+      "makers": [
+        "~atlas-signer"
+      ]
+    }
+  },
+  "schema": "loopfunder-desk-credits-v1",
+  "slug": "fingerspelling-asl",
+  "source": "https://loopfunder.com/api/desk?action=board&project=fingerspelling-asl"
+}
