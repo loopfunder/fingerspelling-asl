@@ -318,7 +318,16 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
     const speedVal = document.getElementById('speed-val');
     const statsBox = document.getElementById('stats-box');
 
-    const availableLetters = Object.keys(data.letters).sort();
+    const availableLetters = Object.keys(data.letters).sort((a, b) => {
+      const ad = /^[0-9]$/.test(a) ? 1 : 0;
+      const bd = /^[0-9]$/.test(b) ? 1 : 0;
+      return ad - bd || a.localeCompare(b);
+    });
+    const availLettersText = document.getElementById('avail-letters-text');
+    const bannerSlots = document.getElementById('banner-slots');
+    const slotSummary = availableLetters.length === 36 ? 'A–Z, 0–9' : availableLetters.join(', ');
+    if (availLettersText) availLettersText.textContent = slotSummary;
+    if (bannerSlots) bannerSlots.textContent = '(' + availableLetters.length + ' of 36 slots: ' + slotSummary + ')';
     const letterButtons = new Map();
     for (const L of availableLetters) {
       const info = data.letters[L];

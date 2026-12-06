@@ -269,15 +269,15 @@
     .chip:hover { border-color: var(--gold); color: var(--gold); }
     .letter-grid {
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 8px;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 6px;
     }
     .letter-btn {
       background: #0d121d;
       border: 1px solid var(--panel-border);
       color: var(--text);
       border-radius: 10px;
-      padding: 10px 4px;
+      padding: 8px 2px;
       text-align: center;
       cursor: pointer;
     }
@@ -415,7 +415,7 @@
 </head>
 <body>
   <div class="banner">
-    <span><strong>MACHINE-CHECKED · PENDING FLUENT DEAF SIGNER REVIEW</strong> · ASL Fingerspelling Atlas <span id="banner-slots">(5 of 36 slots: A, B, C, L, Y)</span></span>
+    <span><strong>MACHINE-CHECKED · PENDING FLUENT DEAF SIGNER REVIEW</strong> · ASL Fingerspelling Atlas <span id="banner-slots">(36 of 36 slots: A–Z, 0–9)</span></span>
     <span><a href="https://loopfunder.com/help-build/fingerspelling-asl" style="color:#fcd34d;text-decoration:underline;">Help build on Loopfunder ↗</a> · Endorsements tracked in <code>reviews.json</code></span>
   </div>
 
@@ -450,7 +450,7 @@
     <aside class="controls">
       <div>
         <h1>ASL Word Speller</h1>
-        <p class="subtitle" id="controls-subtitle">Type a word using merged letters (<strong id="avail-letters-text">A, B, C, L, Y</strong>). The shared sculpted alabaster 22-DOF hand interpolates directly between CC0 poses.</p>
+        <p class="subtitle" id="controls-subtitle">Type a word or number using merged poses (<strong id="avail-letters-text">A–Z, 0–9</strong>). The shared sculpted alabaster 22-DOF hand interpolates directly between CC0 poses.</p>
         <p class="mobile-hand-hint" id="mobile-hand-hint">Right Hand · Drag to orbit · Scroll to zoom</p>
       </div>
 
@@ -464,16 +464,16 @@
       </div>
 
       <div>
-        <label class="field-label">Sample Words (A, B, C, L, Y)</label>
+        <label class="field-label">Sample Words</label>
         <div class="chips" id="word-chips">
+          <button class="chip" data-word="HELLO">HELLO</button>
+          <button class="chip" data-word="SIGN">SIGN</button>
+          <button class="chip" data-word="DEAF">DEAF</button>
+          <button class="chip" data-word="JAZZ">JAZZ</button>
+          <button class="chip" data-word="QUIZ">QUIZ</button>
+          <button class="chip" data-word="ATLAS">ATLAS</button>
+          <button class="chip" data-word="2026">2026</button>
           <button class="chip" data-word="CAB">CAB</button>
-          <button class="chip" data-word="BAY">BAY</button>
-          <button class="chip" data-word="CALL">CALL</button>
-          <button class="chip" data-word="ALL">ALL</button>
-          <button class="chip" data-word="CLAY">CLAY</button>
-          <button class="chip" data-word="BALLY">BALLY</button>
-          <button class="chip" data-word="LAB">LAB</button>
-          <button class="chip" data-word="ABCLY">A·B·C·L·Y</button>
         </div>
       </div>
 
@@ -540,8 +540,9 @@
       const bd = /^[0-9]$/.test(b) ? 1 : 0;
       return ad - bd || a.localeCompare(b);
     });
-    if (availLettersText) availLettersText.textContent = availableLetters.join(', ');
-    if (bannerSlots) bannerSlots.textContent = `(${availableLetters.length} of 36 slots: ${availableLetters.join(', ')})`;
+    const slotSummary = availableLetters.length === 36 ? 'A–Z, 0–9' : availableLetters.join(', ');
+    if (availLettersText) availLettersText.textContent = slotSummary;
+    if (bannerSlots) bannerSlots.textContent = `(${availableLetters.length} of 36 slots: ${slotSummary})`;
     const letterButtons = new Map();
     for (const L of availableLetters) {
       const info = data.letters[L];
@@ -556,19 +557,30 @@
       letterButtons.set(L, btn);
     }
 
+    const isHttp = location.protocol === 'http:' || location.protocol === 'https:';
     function renderUI(s) {
       const L = s.activeLetter || '—';
       hudLetter.textContent = L;
       if (s.meta) {
         hudMaker.textContent = s.meta.handle;
         hudMeta.textContent = `${s.meta.licence} · attested_original · FK ${(s.meta.fk_confidence * 100).toFixed(1)}%`;
+        const slot = s.meta.slot;
+        const assetLinks = isHttp
+          ? `<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;">` +
+            `<a rel="ar" href="poses/${slot}/part.usdz" style="color:#d6b070;font-weight:600;text-decoration:underline;">View in AR (.usdz)<img src="thumbs/${slot}.jpg" alt="" style="display:none"/></a>` +
+            `<a href="poses/${slot}/part.glb" download style="color:#98a2b3;">part.glb</a>` +
+            `<a href="poses/${slot}/part.gltf" download style="color:#98a2b3;">part.gltf</a>` +
+            `<a href="poses/${slot}/pose.json" download style="color:#98a2b3;">pose.json</a>` +
+            `<a href="catalog.json" style="color:#98a2b3;">catalog.json</a>` +
+            `</div>`
+          : '';
         statsBox.innerHTML = `
-          <div><strong>Slot ${s.meta.slot} (Letter ${L})</strong> — ${s.meta.note}</div>
+          <div><strong>Slot ${slot} (Letter ${L})</strong> — ${s.meta.note}</div>
           <div style="margin-top:6px;">
             FK 21-landmark confidence: <strong>${(s.meta.fk_confidence * 100).toFixed(1)}%</strong> ·
             Max capsule penetration: <strong>${s.meta.worst_penetration_mm.toFixed(2)} mm</strong><br/>
             Review ledger (<code>reviews.json</code>): <strong>${s.review?.signer_reviewed ? 'signer-reviewed' : 'machine-checked'}</strong>
-          </div>`;
+          </div>${assetLinks}`;
       }
       const reviewed = Boolean(s.review?.signer_reviewed);
       hudBadge.className = `badge ${reviewed ? 'reviewed' : 'machine'}`;

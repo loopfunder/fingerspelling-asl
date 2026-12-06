@@ -42,7 +42,7 @@ for (const r of raw.renders) {
   byLetterMat.get(key).push(r);
 }
 
-const LETTERS = ['A', 'B', 'C', 'L', 'Y'];
+const LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'];
 const MATERIALS = ['alabaster', 'skin'];
 
 const matrix = {};

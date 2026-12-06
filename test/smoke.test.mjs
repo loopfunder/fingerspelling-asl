@@ -18,11 +18,12 @@ import { runPrGate } from '../tools/desk-check/pr-gate.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..');
-const SAMPLE_SLOTS = ['a', 'b', 'c', 'l', 'y'];
+const ALL_SLOTS = [...'abcdefghijklmnopqrstuvwxyz', ...'0123456789'];
+const ALL_LETTERS = ALL_SLOTS.map((s) => s.toUpperCase());
 
-test('all 5 sample poses (A, B, C, L, Y) pass deterministic sandbox gate', () => {
+test('all 36 poses (A-Z, 0-9) pass deterministic sandbox gate', () => {
   const rigSpec = loadRigSpec();
-  for (const slot of SAMPLE_SLOTS) {
+  for (const slot of ALL_SLOTS) {
     const dir = join(REPO_ROOT, 'poses', slot);
     const poseText = readFileSync(join(dir, 'pose.json'), 'utf8');
     const partText = readFileSync(join(dir, 'part.json'), 'utf8');
@@ -41,8 +42,9 @@ test('all 5 sample poses (A, B, C, L, Y) pass deterministic sandbox gate', () =>
   }
 });
 
-test('all 5 built part.gltf files exist, parse cleanly, and contain zero external URIs', () => {
-  for (const slot of SAMPLE_SLOTS) {
+test('all 36 built part.gltf, contact sheets, and thumbnails exist with zero external URIs', () => {
+  for (const slot of ALL_SLOTS) {
+    const L = slot.toUpperCase();
     const gltfPath = join(REPO_ROOT, 'poses', slot, 'part.gltf');
     assert.equal(existsSync(gltfPath), true, `missing ${gltfPath}`);
     const doc = JSON.parse(readFileSync(gltfPath, 'utf8'));
@@ -53,19 +55,32 @@ test('all 5 built part.gltf files exist, parse cleanly, and contain zero externa
       if (img.uri) assert.ok(img.uri.startsWith('data:'), `external image URI in ${slot}`);
     }
     assert.ok((doc.animations || []).length >= 1, `missing animation clip in ${slot}`);
+
+    assert.equal(existsSync(join(REPO_ROOT, 'thumbs', `${slot}.jpg`)), true, `missing thumbs/${slot}.jpg`);
+    assert.equal(existsSync(join(REPO_ROOT, 'thumbs', `${slot}.svg`)), true, `missing thumbs/${slot}.svg`);
+    assert.equal(existsSync(join(REPO_ROOT, 'renders', 'contacts', `contact-${L}.png`)), true, `missing contact-${L}.png`);
+    assert.equal(existsSync(join(REPO_ROOT, 'desk', 'items', `${slot}.json`)), true, `missing desk/items/${slot}.json`);
   }
 });
 
-test('reviews.json and desk/project.json keep unreviewed letters explicitly badged machine-checked', () => {
+test('reviews.json, poses/index.json, and desk/project.json keep all 36 slots badged machine-checked', () => {
   const project = JSON.parse(readFileSync(join(REPO_ROOT, 'desk', 'project.json'), 'utf8'));
   assert.equal(project.review_status, 'machine-checked');
   assert.equal(project.signer_review_required, true);
+  assert.equal(project.full_set_slot_count, 36);
 
   const reviews = JSON.parse(readFileSync(join(REPO_ROOT, 'reviews.json'), 'utf8'));
-  for (const L of ['A', 'B', 'C', 'L', 'Y']) {
+  assert.equal(Object.keys(reviews.letters).length, 36);
+  for (const L of ALL_LETTERS) {
+    assert.ok(reviews.letters[L], `missing reviews.letters.${L}`);
     assert.equal(reviews.letters[L].signer_reviewed, false);
     assert.equal(reviews.letters[L].status, 'machine-checked');
   }
+
+  const indexDoc = JSON.parse(readFileSync(join(REPO_ROOT, 'poses', 'index.json'), 'utf8'));
+  assert.equal(indexDoc.count, 36);
+  assert.equal(indexDoc.public_release_blocked, true);
+  assert.equal(indexDoc.signer_review_required, true);
 });
 
 test('hand_rig.py and contributor docs expose zero letter-named presets', () => {
@@ -91,13 +106,12 @@ test('speller.js uses only THREE symbols exported by vendor/three.mjs', async ()
   assert.deepEqual(missing, [], `Missing vendored Three.js exports: ${missing.join(', ')}`);
 });
 
-test('speller-bundle.json has distinct non-neutral apex quaternions across A, B, C, L, Y matching glTF apex frames', () => {
+test('speller-bundle.json has distinct non-neutral apex quaternions across all 36 slots matching glTF apex frames', () => {
   const bundle = JSON.parse(readFileSync(join(REPO_ROOT, 'poses', 'speller-bundle.json'), 'utf8'));
   const rigSpec = loadRigSpec();
-  const letters = ['A', 'B', 'C', 'L', 'Y'];
 
   assert.ok(bundle.poseQuaternions?.NEUTRAL, 'missing NEUTRAL quaternions');
-  for (const key of ['NEUTRAL', ...letters]) {
+  for (const key of ['NEUTRAL', ...ALL_LETTERS]) {
     const qMap = bundle.poseQuaternions[key];
     assert.ok(qMap, `missing poseQuaternions.${key}`);
     for (const jn of JOINT_NAMES) {
@@ -108,6 +122,10 @@ test('speller-bundle.json has distinct non-neutral apex quaternions across A, B,
     }
   }
 
+  // Dynamic letters J and Z must expose converted motion paths
+  assert.ok(Array.isArray(bundle.poseMotionPaths?.J) && bundle.poseMotionPaths.J.length >= 3, 'missing J motionPath');
+  assert.ok(Array.isArray(bundle.poseMotionPaths?.Z) && bundle.poseMotionPaths.Z.length >= 3, 'missing Z motionPath');
+
   function maxPoseDiffDeg(keyA, keyB) {
     let maxDeg = 0;
     for (const jn of JOINT_NAMES) {
@@ -117,24 +135,24 @@ test('speller-bundle.json has distinct non-neutral apex quaternions across A, B,
     return maxDeg;
   }
 
-  // Every letter must differ substantially from NEUTRAL (> 25 deg)
-  for (const L of letters) {
+  // Every pose must differ substantially from NEUTRAL (> 25 deg)
+  for (const L of ALL_LETTERS) {
     const diff = maxPoseDiffDeg('NEUTRAL', L);
-    assert.ok(diff > 25, `Letter ${L} too close to NEUTRAL (max diff ${diff.toFixed(2)} deg <= 25 deg)`);
+    assert.ok(diff > 25, `Pose ${L} too close to NEUTRAL (max diff ${diff.toFixed(2)} deg <= 25 deg)`);
   }
 
-  // Every distinct pair of letters must differ substantially (> 25 deg)
-  for (let i = 0; i < letters.length; i++) {
-    for (let j = i + 1; j < letters.length; j++) {
-      const a = letters[i];
-      const b = letters[j];
+  // Every distinct pair of poses must differ substantially (> 25 deg)
+  for (let i = 0; i < ALL_LETTERS.length; i++) {
+    for (let j = i + 1; j < ALL_LETTERS.length; j++) {
+      const a = ALL_LETTERS[i];
+      const b = ALL_LETTERS[j];
       const diff = maxPoseDiffDeg(a, b);
-      assert.ok(diff > 25, `Letters ${a} and ${b} too close (max diff ${diff.toFixed(2)} deg <= 25 deg)`);
+      assert.ok(diff > 25, `Poses ${a} and ${b} too close (max diff ${diff.toFixed(2)} deg <= 25 deg)`);
     }
   }
 
-  // Pure-Node apex quaternions must match baked glTF apex animation frames for all 5 slots
-  for (const slot of SAMPLE_SLOTS) {
+  // Pure-Node apex quaternions must match baked glTF apex animation frames for all 36 slots
+  for (const slot of ALL_SLOTS) {
     const poseDoc = JSON.parse(readFileSync(join(REPO_ROOT, 'poses', slot, 'pose.json'), 'utf8'));
     const gltf = JSON.parse(readFileSync(join(REPO_ROOT, 'poses', slot, 'part.gltf'), 'utf8'));
     const { apexFrame, pose } = getApexPoseFrame(poseDoc);
@@ -169,6 +187,7 @@ test('favicon, Open Graph / Twitter metadata, and Desk contract are wired', () =
     'property="og:image"',
     'name="twitter:card"',
     'summary_large_image',
+    'MACHINE-CHECKED · PENDING FLUENT DEAF SIGNER REVIEW',
   ]) {
     assert.ok(html.includes(needle), `index.html missing ${needle}`);
   }
@@ -263,13 +282,11 @@ test('pr-gate accepts valid pose-only PRs and rejects protected paths, extra fil
     assert.match(rejSymlinkReplace.reason, /disallowed change status 'T'|120000|symlinks/);
 
     git('checkout', '-q', baseSha);
-    const newSlotDir = join(repoDir, 'poses', 'd');
-    cpSync(join(repoDir, 'poses', 'a'), newSlotDir, { recursive: true });
-    rmSync(join(newSlotDir, 'pose.json'));
-    rmSync(join(newSlotDir, 'part.gltf'));
-    symlinkSync('../a/pose.json', join(newSlotDir, 'pose.json'));
-    git('add', 'poses/d/pose.json', 'poses/d/part.json');
-    git('commit', '-q', '-m', 'new symlink attack');
+    const badSlotDir = join(repoDir, 'poses', 'd');
+    rmSync(join(badSlotDir, 'pose.json'));
+    symlinkSync('../a/pose.json', join(badSlotDir, 'pose.json'));
+    git('add', 'poses/d/pose.json');
+    git('commit', '-q', '-m', 'symlink replace d attack');
     const badSymlinkAddSha = git('rev-parse', 'HEAD');
     const rejSymlinkAdd = runPrGate({
       repo: repoDir,
@@ -279,7 +296,7 @@ test('pr-gate accepts valid pose-only PRs and rejects protected paths, extra fil
       projectPath: join(baseDir, 'desk', 'project.json'),
     });
     assert.equal(rejSymlinkAdd.accepted, false);
-    assert.match(rejSymlinkAdd.reason, /120000|symlinks/);
+    assert.match(rejSymlinkAdd.reason, /disallowed change status 'T'|120000|symlinks/);
 
     // 4. Reject extra non-pose file inside slot (part.gltf)
     git('checkout', '-q', baseSha);

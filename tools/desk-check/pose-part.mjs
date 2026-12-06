@@ -247,6 +247,12 @@ export function parsePoseDocument(rawText, rigSpec = loadRigSpec(), expectedLett
     if (!Array.isArray(doc.motion_path) || doc.motion_path.length < 3) {
       throw new Error(`Dynamic letter ${letter} requires motion_path with at least 3 [x, y, z] control points`);
     }
+    for (let i = 0; i < doc.motion_path.length; i++) {
+      const pt = doc.motion_path[i];
+      if (!Array.isArray(pt) || pt.length !== 3 || !pt.every((v) => typeof v === 'number' && Number.isFinite(v))) {
+        throw new Error(`pose.json motion_path[${i}] must be a finite [x, y, z] array`);
+      }
+    }
   } else if (doc.motion_path !== undefined && doc.motion_path !== null) {
     if (!Array.isArray(doc.motion_path) || doc.motion_path.length > 0) {
       throw new Error(`Static letter ${letter} must set motion_path to null or []`);
@@ -351,7 +357,11 @@ export function verifyPoseBundle({
 
   // Deterministic 21-landmark FK + geometric classifier check
   const apexCheck = checkCapsuleInterpenetration(holdPose, rigSpec);
-  const classification = classifyLandmarks(apexCheck.fk.localLandmarks);
+  const classification = classifyLandmarks(apexCheck.fk.localLandmarks, {
+    worldLandmarks: apexCheck.fk.worldLandmarks,
+    worldAxis: 'blender-z-up',
+    motionPath: pose.motion_path,
+  });
 
   if (classification.predicted !== meta.letter) {
     return fail(

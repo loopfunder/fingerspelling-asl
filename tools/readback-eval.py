@@ -17,7 +17,7 @@ from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 
 
-LETTERS = ["A", "B", "C", "L", "Y"]
+LETTERS = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
 MATERIALS = ["alabaster", "skin"]
 CAMERAS = ["cam_front_0", "cam_radial_p30", "cam_ulnar_m30"]
 

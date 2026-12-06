@@ -1,0 +1,190 @@
+{
+  "version": 1,
+  "slot": "e",
+  "letter": "E",
+  "fps": 24,
+  "frame_count": 48,
+  "hold_range": [
+    14,
+    34
+  ],
+  "motion_path": null,
+  "keyframes": [
+    {
+      "frame": 1,
+      "phase": "neutral",
+      "forearm": [
+        0,
+        0,
+        0
+      ],
+      "wrist": [
+        0,
+        0,
+        0
+      ],
+      "thumb": {
+        "cmc_oppose": 18,
+        "cmc_abduct": 14,
+        "mcp": 10,
+        "ip": 8
+      },
+      "index": {
+        "mcp_flex": 14,
+        "mcp_splay": 3,
+        "pip": 18,
+        "dip": 10
+      },
+      "middle": {
+        "mcp_flex": 16,
+        "mcp_splay": 0,
+        "pip": 20,
+        "dip": 12
+      },
+      "ring": {
+        "mcp_flex": 20,
+        "mcp_splay": -2,
+        "pip": 24,
+        "dip": 14
+      },
+      "pinky": {
+        "mcp_flex": 24,
+        "mcp_splay": -5,
+        "pip": 28,
+        "dip": 16
+      }
+    },
+    {
+      "frame": 14,
+      "phase": "hold",
+      "forearm": [
+        0,
+        0,
+        0
+      ],
+      "wrist": [
+        -4,
+        0,
+        0
+      ],
+      "thumb": {
+        "cmc_oppose": 68,
+        "cmc_abduct": -6,
+        "mcp": 38,
+        "ip": 34
+      },
+      "index": {
+        "mcp_flex": 44,
+        "mcp_splay": 2,
+        "pip": 106,
+        "dip": 72
+      },
+      "middle": {
+        "mcp_flex": 46,
+        "mcp_splay": 0,
+        "pip": 106,
+        "dip": 72
+      },
+      "ring": {
+        "mcp_flex": 48,
+        "mcp_splay": -2,
+        "pip": 104,
+        "dip": 70
+      },
+      "pinky": {
+        "mcp_flex": 50,
+        "mcp_splay": -4,
+        "pip": 102,
+        "dip": 68
+      }
+    },
+    {
+      "frame": 34,
+      "phase": "hold",
+      "forearm": [
+        0,
+        0,
+        0
+      ],
+      "wrist": [
+        -4,
+        0,
+        0
+      ],
+      "thumb": {
+        "cmc_oppose": 68,
+        "cmc_abduct": -6,
+        "mcp": 38,
+        "ip": 34
+      },
+      "index": {
+        "mcp_flex": 44,
+        "mcp_splay": 2,
+        "pip": 106,
+        "dip": 72
+      },
+      "middle": {
+        "mcp_flex": 46,
+        "mcp_splay": 0,
+        "pip": 106,
+        "dip": 72
+      },
+      "ring": {
+        "mcp_flex": 48,
+        "mcp_splay": -2,
+        "pip": 104,
+        "dip": 70
+      },
+      "pinky": {
+        "mcp_flex": 50,
+        "mcp_splay": -4,
+        "pip": 102,
+        "dip": 68
+      }
+    },
+    {
+      "frame": 48,
+      "phase": "neutral",
+      "forearm": [
+        0,
+        0,
+        0
+      ],
+      "wrist": [
+        0,
+        0,
+        0
+      ],
+      "thumb": {
+        "cmc_oppose": 18,
+        "cmc_abduct": 14,
+        "mcp": 10,
+        "ip": 8
+      },
+      "index": {
+        "mcp_flex": 14,
+        "mcp_splay": 3,
+        "pip": 18,
+        "dip": 10
+      },
+      "middle": {
+        "mcp_flex": 16,
+        "mcp_splay": 0,
+        "pip": 20,
+        "dip": 12
+      },
+      "ring": {
+        "mcp_flex": 20,
+        "mcp_splay": -2,
+        "pip": 24,
+        "dip": 14
+      },
+      "pinky": {
+        "mcp_flex": 24,
+        "mcp_splay": -5,
+        "pip": 28,
+        "dip": 16
+      }
+    }
+  ]
+}

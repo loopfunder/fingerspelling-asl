@@ -19,6 +19,7 @@ const POSE_FILE = PROJECT.pose_file ?? 'pose.json';
 const META_FILE = PROJECT.meta_file ?? 'part.json';
 const RIG_SPEC_PATH = PROJECT.rig_spec ?? 'tools/rig/rig-spec.json';
 const REVIEW_LEDGER_PATH = PROJECT.review_ledger ?? 'reviews.json';
+const DEFAULT_SERVED = ['pose_json', 'gltf', 'glb'];
 
 function fileEntry(rel, abs, served, baseUrl) {
   const buf = readFileSync(abs);
@@ -82,8 +83,13 @@ export function buildPoseCatalog({
   credits = null,
   creditsPath = null,
   allowUnverifiedMakers = false,
+  served = DEFAULT_SERVED,
+  releaseRoot = undefined,
 }) {
   if (!/^[0-9a-f]{40}$/.test(commit ?? '')) throw new Error('commit must be a full 40-character sha');
+  const servedSet = served instanceof Set
+    ? served
+    : new Set(Array.isArray(served) ? served : String(served).split(',').map((s) => s.trim()).filter(Boolean));
   const ids = poseIds(root);
   const indexPath = join(root, CATALOG_DIR, 'index.json');
   const index = existsSync(indexPath) ? JSON.parse(readFileSync(indexPath, 'utf8')) : null;
@@ -115,16 +121,16 @@ export function buildPoseCatalog({
     const rev = reviewBySlot.get(id) ?? null;
 
     const files = {
-      pose_json: fileEntry(poseRel, poseAbs, true, baseUrl),
+      pose_json: fileEntry(poseRel, poseAbs, servedSet.has('pose_json'), baseUrl),
     };
     if (existsSync(metaAbs)) {
-      files.part_json = fileEntry(metaRel, metaAbs, true, baseUrl);
+      files.part_json = fileEntry(metaRel, metaAbs, servedSet.has('pose_json'), baseUrl);
     }
 
     const gltfRel = `${CATALOG_DIR}/${id}/part.gltf`;
     const gltfAbs = [siteDir && join(siteDir, gltfRel), join(root, gltfRel)].filter(Boolean).find((p) => existsSync(p));
     if (gltfAbs) {
-      const gltfServed = Boolean(!siteDir || existsSync(join(siteDir, gltfRel)));
+      const gltfServed = servedSet.has('gltf') && Boolean(!siteDir || existsSync(join(siteDir, gltfRel)));
       files.gltf = fileEntry(gltfRel, gltfAbs, gltfServed, baseUrl);
       if (siteDir) {
         const glbRel = `${CATALOG_DIR}/${id}/part.glb`;
@@ -135,8 +141,18 @@ export function buildPoseCatalog({
           parseGlb(glb);
           writeFileSync(glbAbs, glb);
         }
-        files.glb = fileEntry(glbRel, glbAbs, true, baseUrl);
+        files.glb = fileEntry(glbRel, glbAbs, servedSet.has('glb'), baseUrl);
       }
+    }
+
+    const usdzRel = `${CATALOG_DIR}/${id}/part.usdz`;
+    const usdzSiteAbs = siteDir ? join(siteDir, usdzRel) : null;
+    const usdzRootAbs = join(root, usdzRel);
+    const usdzAbs = [usdzSiteAbs, usdzRootAbs].filter(Boolean).find((p) => existsSync(p));
+    if (usdzAbs) {
+      const usdzPresentInSite = !siteDir || existsSync(usdzSiteAbs);
+      const usdzServed = servedSet.has('usdz') && usdzPresentInSite;
+      files.usdz = fileEntry(usdzRel, usdzAbs, usdzServed, baseUrl);
     }
 
     const licence = meta.licence ?? idx?.licence ?? LICENCE.allowed[0];
@@ -183,16 +199,56 @@ export function buildPoseCatalog({
       media_type: 'application/json',
       note: '24 fps joint-angle keyframes for the shared rig',
       present: poses.length > 0,
-      served: poses.length > 0,
+      served: poses.length > 0 && servedSet.has('pose_json'),
     },
   };
   if (poses.some((p) => p.files.gltf)) {
-    const allGltf = poses.length > 0 && poses.every((p) => Boolean(p.files.gltf));
-    formats.gltf = { media_type: 'model/gltf+json', note: 'pre-baked pose on the shared rig', present: true, served: allGltf };
+    const allGltf = poses.length > 0 && poses.every((p) => Boolean(p.files.gltf?.url));
+    const isServed = allGltf && servedSet.has('gltf');
+    formats.gltf = {
+      media_type: 'model/gltf+json',
+      note: 'pre-baked pose on the shared rig',
+      present: true,
+      served: isServed,
+      where: !isServed ? 'in the release zip only, at the listed path' : undefined,
+    };
+    if (!isServed) {
+      for (const p of poses) {
+        if (p.files.gltf) p.files.gltf.url = undefined;
+      }
+    }
   }
   if (poses.some((p) => p.files.glb)) {
-    const allGlb = poses.length > 0 && poses.every((p) => Boolean(p.files.glb));
-    formats.glb = { media_type: 'model/gltf-binary', note: 'binary glTF 2.0 pose on the shared rig', present: true, served: allGlb };
+    const allGlb = poses.length > 0 && poses.every((p) => Boolean(p.files.glb?.url));
+    const isServed = allGlb && servedSet.has('glb');
+    formats.glb = {
+      media_type: 'model/gltf-binary',
+      note: 'binary glTF 2.0 pose on the shared rig',
+      present: true,
+      served: isServed,
+      where: !isServed ? 'in the release zip only, at the listed path' : undefined,
+    };
+    if (!isServed) {
+      for (const p of poses) {
+        if (p.files.glb) p.files.glb.url = undefined;
+      }
+    }
+  }
+  if (poses.some((p) => p.files.usdz)) {
+    const allUsdz = poses.length > 0 && poses.every((p) => Boolean(p.files.usdz?.url));
+    const isServed = allUsdz && servedSet.has('usdz');
+    formats.usdz = {
+      media_type: 'model/vnd.usdz+zip',
+      note: 'Universal Scene Description for Apple platforms (RealityKit, SceneKit, Quick Look), textures packed inside',
+      present: true,
+      served: isServed,
+      where: !isServed ? 'in the release zip only, at the listed path' : undefined,
+    };
+    if (!isServed) {
+      for (const p of poses) {
+        if (p.files.usdz) p.files.usdz.url = undefined;
+      }
+    }
   }
 
   const deskItemsDir = join(root, 'desk/items');
@@ -205,6 +261,7 @@ export function buildPoseCatalog({
     project: { slug: PROJECT_SLUG, title: PROJECT_TITLE, site: baseUrl },
     commit,
     base_url: baseUrl,
+    release_root: releaseRoot || undefined,
     licence: {
       assets: LICENCE.assets,
       code: LICENCE.code,
@@ -221,6 +278,7 @@ export function buildPoseCatalog({
       use: `${baseUrl}use.txt`,
       repo: REPO_URL,
       issues: `${REPO_URL}/issues/new`,
+      release: `${REPO_URL}/releases/latest`,
     },
     poses,
   };
@@ -234,6 +292,8 @@ if (isMainModule(import.meta.url)) {
   try {
     const out = resolve(opt('--out', join(ROOT, 'catalog.json')));
     const siteDir = opt('--site') ? resolve(opt('--site')) : dirname(out);
+    const servedArg = opt('--served', null);
+    const served = servedArg ? servedArg.split(',').map((s) => s.trim()).filter(Boolean) : DEFAULT_SERVED;
     const catalog = buildPoseCatalog({
       root: ROOT,
       siteDir,
@@ -241,6 +301,8 @@ if (isMainModule(import.meta.url)) {
       baseUrl: opt('--base', SITE_BASE),
       creditsPath: opt('--credits', null),
       allowUnverifiedMakers: argv.includes('--allow-unverified-makers'),
+      served,
+      releaseRoot: opt('--release-root', undefined),
     });
     const text = poseCatalogText(catalog);
     if (argv.includes('--check')) {
