@@ -748,6 +748,8 @@ test('release.yml workflow is tag/dispatch-only with contents:write and zero sec
   assert.match(wf, /permissions:\s*\n\s+contents:\s*write/);
   assert.match(wf, /GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}/);
   assert.match(wf, /\^\(latest\|v\[0-9A-Za-z\._-\]\+\)\$/);
+  assert.match(wf, /--notes-file\s+dist\/release-notes\.md/);
+  assert.match(wf, /CREDITS\.txt/);
   assert.match(wf, /build-release\.mjs/);
 });
 

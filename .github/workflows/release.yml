@@ -71,24 +71,41 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_TAG: ${{ inputs.tag || '' }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          RELEASE_TITLE: "ASL Fingerspelling Atlas"
+          PROJECT_SLUG: "fingerspelling-asl"
         run: |
           set -euo pipefail
           SHORT_SHA="${GITHUB_SHA::12}"
-          TAG="${GITHUB_REF_NAME}"
-          if [ "${GITHUB_REF_TYPE:-}" != "tag" ]; then
+          TAG="$REF_NAME"
+          if [ "$REF_TYPE" != "tag" ]; then
             TAG="${INPUT_TAG:-v0.2-${SHORT_SHA}}"
           fi
           if [[ ! "$TAG" =~ ^(latest|v[0-9A-Za-z._-]+)$ ]]; then
-            echo "Invalid release tag: $TAG" >&2
+            echo "::error::Invalid release tag: $TAG" >&2
             exit 1
           fi
-          ZIP="dist/fingerspelling-asl-${SHORT_SHA}.zip"
-          test -f "$ZIP"
+          ZIP=$(find dist -maxdepth 1 -name '*.zip' | sort | head -n 1)
+          if [ -z "$ZIP" ] || [ ! -f "$ZIP" ]; then
+            echo "::error::No release zip found under dist/" >&2
+            exit 1
+          fi
+          CREDITS=$(find dist -maxdepth 2 -path 'dist/fingerspelling-asl-*/CREDITS.txt' | sort | head -n 1)
+          {
+            echo "$RELEASE_TITLE ($TAG)"
+            echo ""
+            echo "Deterministic CC0-1.0 pose-set release archive for $PROJECT_SLUG (36 poses: A-Z, 0-9; pose.json, glTF, GLB, USDZ, catalog.json, CREDITS.txt, reviews.json)."
+            if [ -n "$CREDITS" ] && [ -f "$CREDITS" ]; then
+              echo ""
+              cat "$CREDITS"
+            fi
+          } > dist/release-notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ZIP" --clobber
           else
             gh release create "$TAG" "$ZIP" \
-              --title "ASL Fingerspelling Atlas (${SHORT_SHA})" \
-              --notes "Deterministic CC0-1.0 pose-set release archive (36 poses: A-Z, 0-9; pose.json, glTF, GLB, USDZ, catalog.json, CREDITS.txt, reviews.json)."
+              --title "$RELEASE_TITLE ($SHORT_SHA)" \
+              --notes-file dist/release-notes.md
           fi
