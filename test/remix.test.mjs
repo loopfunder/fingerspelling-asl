@@ -502,6 +502,27 @@ test('writeZip and buildRelease produce deterministic release archive with expec
   }
 });
 
+test('buildRelease fails closed when use.txt is missing', () => {
+  const work = mkdtempSync(join(tmpdir(), 'asl-missing-use-'));
+  try {
+    const repoCopy = join(work, 'repo');
+    cpSync(REPO_ROOT, repoCopy, {
+      recursive: true,
+      filter: (src) => {
+        const rel = src.slice(REPO_ROOT.length);
+        return rel !== '/.git' && rel !== '/_site' && rel !== '/dist';
+      },
+    });
+    rmSync(join(repoCopy, 'use.txt'));
+    assert.throws(
+      () => buildRelease({ root: repoCopy, outDir: join(work, 'out'), commit: FAKE_COMMIT, usdz: false, log: null }),
+      /use\.txt/,
+    );
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
 test('public copy preserves MACHINE-CHECKED badge, exposes AR Quick Look, and avoids forbidden words', () => {
   const html = readFileSync(join(REPO_ROOT, 'index.html'), 'utf8');
   assert.ok(html.includes('MACHINE-CHECKED · PENDING FLUENT DEAF SIGNER REVIEW'));
