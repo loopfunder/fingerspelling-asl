@@ -29,43 +29,191 @@ export function isMainModule(metaUrl) {
   }
 }
 
-const BOT_AUTHORS = new Set([
-  'github-actions[bot]',
-  'loopfunder-desk[bot]',
-  'dependabot[bot]',
-  'renovate[bot]',
+export const LICENCE_URLS = Object.freeze({
+  'CC0-1.0': 'https://creativecommons.org/publicdomain/zero/1.0/',
+  'CC-BY-4.0': 'https://creativecommons.org/licenses/by/4.0/',
+});
+export const licenceUrl = (spdx) => LICENCE_URLS[spdx];
+// Only a public-domain dedication lets a piece go uncredited.
+export const creditRequired = (spdx) => spdx !== 'CC0-1.0';
+
+export const HANDLE_RE = /^(?:~[a-z0-9][a-z0-9_-]{0,38}|[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)$/;
+
+export const VENDOR_OR_MODEL_RE =
+  /(?:^|[^a-z])(neon|claude|anthropic|openai|chatgpt|gpt|gemini|grok|xai|deepseek|mistral|llama|copilot|cursor|codex|muse|midjourney|qwen|sonnet|opus|haiku)(?:$|[^a-z])/i;
+
+export const PLACEHOLDER_MAKERS = new Set([
   'contributor',
+  'contributors',
+  'loopfunder contributors',
+  'unknown',
+  'anonymous',
+  'anon',
+  'none',
+  'null',
+  'n/a',
 ]);
+
+export const BOT_OR_SYSTEM_MAKERS = new Set([
+  'github',
+  'github-actions',
+  'github-actions[bot]',
+  'loopfunder-desk',
+  'loopfunder-desk[bot]',
+  'dependabot',
+  'dependabot[bot]',
+  'renovate',
+  'renovate[bot]',
+  'root',
+  'runner',
+]);
+
+export function assertCleanMaker(maker, { gitNames = [], verifiedDeskMaker = false, context = '' } = {}) {
+  const prefix = context ? `${context}: ` : '';
+  if (typeof maker !== 'string' || !maker.trim()) {
+    throw new Error(`${prefix}missing contributor handle`);
+  }
+  if (maker !== maker.trim() || /\s/.test(maker)) {
+    throw new Error(`${prefix}maker "${maker}" must be a clean handle without whitespace`);
+  }
+  const lower = maker.toLowerCase();
+  if (PLACEHOLDER_MAKERS.has(lower)) {
+    throw new Error(`${prefix}maker "${maker}" is a placeholder, not a contributor handle`);
+  }
+  if (BOT_OR_SYSTEM_MAKERS.has(lower)) {
+    throw new Error(`${prefix}maker "${maker}" is a bot or system identity, not a contributor handle`);
+  }
+  if (!HANDLE_RE.test(maker)) {
+    throw new Error(`${prefix}maker "${maker}" is not a valid contributor handle`);
+  }
+  if (VENDOR_OR_MODEL_RE.test(maker)) {
+    throw new Error(`${prefix}maker "${maker}" contains a disallowed vendor or model name`);
+  }
+  if (!verifiedDeskMaker && Array.isArray(gitNames) && gitNames.length > 0) {
+    const gitSet = new Set(
+      gitNames
+        .filter((n) => typeof n === 'string' && n.trim())
+        .map((n) => n.trim().toLowerCase()),
+    );
+    if (gitSet.has(lower)) {
+      throw new Error(`${prefix}maker "${maker}" matches a git author or committer name; use the Desk credit ledger`);
+    }
+  }
+  return maker;
+}
+
+// One canonical credit line for a piece. Never silently falls back to a placeholder.
+export function pieceCredit({ title, maker, projectTitle = PROJECT_TITLE, licence }) {
+  assertCleanMaker(maker, { context: typeof title === 'string' && title.trim() ? title.trim() : 'pieceCredit' });
+  const cleanTitle = typeof title === 'string' ? title.trim() : '';
+  const cleanProject = typeof projectTitle === 'string' ? projectTitle.trim() : '';
+  const cleanLicence = typeof licence === 'string' ? licence.trim() : '';
+  if (!cleanTitle) throw new Error('pieceCredit: title is required');
+  if (!cleanProject) throw new Error('pieceCredit: projectTitle is required');
+  if (!cleanLicence) throw new Error('pieceCredit: licence is required');
+  const url = creditRequired(cleanLicence) && LICENCE_URLS[cleanLicence] ? ` (${LICENCE_URLS[cleanLicence]})` : '';
+  return `${cleanTitle} by ${maker}, ${cleanProject}, ${cleanLicence}${url}`;
+}
+
+export function assertCreditMatchesMaker({ maker, credit, context = '' }) {
+  const prefix = context ? `${context}: ` : '';
+  if (typeof maker !== 'string' || !maker.trim()) {
+    throw new Error(`${prefix}missing maker for credit check`);
+  }
+  if (typeof credit !== 'string' || !credit.includes(`by ${maker},`)) {
+    throw new Error(`${prefix}credit ${JSON.stringify(credit)} does not match maker ${JSON.stringify(maker)}`);
+  }
+  return true;
+}
+
+export function readGitIdentityNames(root) {
+  const names = new Set();
+  try {
+    const cfgName = execFileSync('git', ['config', '--get', 'user.name'], {
+      cwd: root,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      encoding: 'utf8',
+    }).trim();
+    if (cfgName) names.add(cfgName);
+  } catch {
+    // ignore when not a git repo or unset
+  }
+  try {
+    const logOut = execFileSync('git', ['log', '-n', '50', '--format=%an%n%cn'], {
+      cwd: root,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      encoding: 'utf8',
+    });
+    for (const line of logOut.split('\n')) {
+      const clean = line.trim();
+      if (clean) names.add(clean);
+    }
+  } catch {
+    // ignore when not a git repo or no commits
+  }
+  return [...names];
+}
+
+export function loadDeskCredits(root, creditsPath = null) {
+  const explicit = typeof creditsPath === 'string' && creditsPath.trim().length > 0;
+  const abs = explicit ? resolve(creditsPath) : join(root, 'desk/credits.json');
+  if (!existsSync(abs)) {
+    if (explicit) throw new Error(`Desk credits file not found: ${abs}`);
+    return new Map();
+  }
+  const doc = JSON.parse(readFileSync(abs, 'utf8'));
+  if (!doc || typeof doc !== 'object' || doc.schema !== 'loopfunder-desk-credits-v1' || !doc.items || typeof doc.items !== 'object') {
+    throw new Error(`Invalid Desk credits file (expected schema loopfunder-desk-credits-v1): ${abs}`);
+  }
+  const map = new Map();
+  for (const [id, entry] of Object.entries(doc.items)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const makers = Array.isArray(entry.makers)
+      ? entry.makers.filter((m) => typeof m === 'string' && m.trim()).map((m) => m.trim())
+      : [];
+    const maker = typeof entry.maker === 'string' && entry.maker.trim() ? entry.maker.trim() : (makers[0] ?? null);
+    if (maker) {
+      map.set(id, { maker, makers: makers.length ? makers : [maker] });
+    }
+  }
+  return map;
+}
+
+export function syncDeskCreditsFromBoard(boardJson, slug = PROJECT_SLUG) {
+  if (!boardJson || typeof boardJson !== 'object' || !Array.isArray(boardJson.items)) {
+    throw new Error(`Invalid Desk board payload for ${slug}`);
+  }
+  const merged = boardJson.items
+    .filter((item) => item?.state === 'merged' && typeof item?.item_id === 'string' && item.item_id.trim())
+    .sort((a, b) => (a.item_id < b.item_id ? -1 : a.item_id > b.item_id ? 1 : 0));
+  const items = {};
+  for (const item of merged) {
+    const rawMakers = Array.isArray(item.makers)
+      ? item.makers.filter((m) => typeof m === 'string' && m.trim()).map((m) => m.trim())
+      : [];
+    const maker = typeof item.by === 'string' && item.by.trim() ? item.by.trim() : (rawMakers[0] ?? null);
+    const makers = rawMakers.length ? rawMakers : (maker ? [maker] : []);
+    assertCleanMaker(maker, { verifiedDeskMaker: true, context: `${slug}/${item.item_id}` });
+    for (const h of makers) {
+      assertCleanMaker(h, { verifiedDeskMaker: true, context: `${slug}/${item.item_id}` });
+    }
+    items[item.item_id] = { maker, makers };
+  }
+  return {
+    schema: 'loopfunder-desk-credits-v1',
+    slug,
+    source: `https://loopfunder.com/api/desk?action=board&project=${slug}`,
+    items,
+  };
+}
 
 export function resolveMakerFromMeta(meta) {
   if (!meta || typeof meta !== 'object') return null;
   for (const key of ['maker', 'handle', 'author']) {
     const val = typeof meta[key] === 'string' ? meta[key].trim() : '';
-    if (val && !BOT_AUTHORS.has(val.toLowerCase())) return val;
+    if (val) return val;
   }
   return null;
-}
-
-export function resolveMakerFromGit(root, relPath) {
-  try {
-    const out = execFileSync('git', ['log', '-1', '--format=%aN%n%B', '--', relPath], {
-      cwd: root,
-      stdio: ['ignore', 'pipe', 'ignore'],
-      encoding: 'utf8',
-    });
-    if (!out.trim()) return null;
-    const [authorLine, ...bodyLines] = out.split('\n');
-    const body = bodyLines.join('\n');
-    const deskMaker = /^(?:Desk-Maker|Maker):\s*([^\s<]+)\s*$/mi.exec(body);
-    if (deskMaker && !BOT_AUTHORS.has(deskMaker[1].toLowerCase())) return deskMaker[1];
-    const coAuthor = /^Co-authored-by:\s*([^<\n]+?)\s*(?:<[^>]+>)?$/mi.exec(body);
-    if (coAuthor && !BOT_AUTHORS.has(coAuthor[1].trim().toLowerCase())) return coAuthor[1].trim();
-    const author = (authorLine ?? '').trim();
-    if (author && !BOT_AUTHORS.has(author.toLowerCase())) return author;
-    return null;
-  } catch {
-    return null;
-  }
 }
 
 export const IMAGE_MEDIA_TYPES = Object.freeze({
@@ -75,6 +223,8 @@ export const IMAGE_MEDIA_TYPES = Object.freeze({
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
 });
+
+const RASTER_EXTS = Object.freeze(['.jpg', '.jpeg', '.png', '.webp']);
 
 function safeRelPath(rel) {
   if (typeof rel !== 'string') return null;
@@ -93,23 +243,35 @@ function findHashedShot(dir, id) {
 }
 
 export function findThumbnail({ root, siteDir, id, preview = null, baseUrl = SITE_BASE }) {
-  const candidates = [];
+  const rasterCandidates = [];
+  const svgCandidates = [];
   const cleanPreview = safeRelPath(preview);
-  if (cleanPreview && !/(?:^|\/)slot-/.test(cleanPreview)) candidates.push(cleanPreview);
+  const usablePreview = cleanPreview && !/(?:^|\/)slot-/.test(cleanPreview) ? cleanPreview : null;
+  const previewExt = usablePreview ? extname(usablePreview).toLowerCase() : '';
 
-  for (const ext of ['.jpg', '.jpeg', '.png', '.webp']) candidates.push(`shots/parts/${id}${ext}`);
+  // Raster images always take priority over SVG placeholders across all search paths.
+  if (usablePreview && RASTER_EXTS.includes(previewExt)) rasterCandidates.push(usablePreview);
+
+  for (const ext of RASTER_EXTS) rasterCandidates.push(`shots/parts/${id}${ext}`);
   const hashedSite = siteDir ? findHashedShot(join(siteDir, 'shots/parts'), id) : null;
-  if (hashedSite) candidates.push(`shots/parts/${hashedSite}`);
+  if (hashedSite) rasterCandidates.push(`shots/parts/${hashedSite}`);
   const hashedRoot = findHashedShot(join(root, 'shots/parts'), id);
-  if (hashedRoot && hashedRoot !== hashedSite) candidates.push(`shots/parts/${hashedRoot}`);
+  if (hashedRoot && hashedRoot !== hashedSite) rasterCandidates.push(`shots/parts/${hashedRoot}`);
 
-  for (const ext of ['.jpg', '.jpeg', '.png', '.webp']) candidates.push(`shots/${id}/${id}${ext}`);
-  for (const ext of ['.png', '.jpg', '.jpeg', '.webp']) candidates.push(`shots/${id}${ext}`);
-  for (const ext of ['.png', '.jpg', '.jpeg', '.webp', '.svg']) candidates.push(`thumbs/${id}${ext}`);
-  for (const ext of ['.png', '.jpg', '.jpeg', '.webp', '.svg']) candidates.push(`docs/thumbs/${id}${ext}`);
+  for (const ext of RASTER_EXTS) rasterCandidates.push(`thumbs/${id}${ext}`);
+  for (const ext of RASTER_EXTS) rasterCandidates.push(`renders/contact-${id}${ext}`);
+  for (const ext of RASTER_EXTS) rasterCandidates.push(`renders/${id}${ext}`);
+  for (const ext of RASTER_EXTS) rasterCandidates.push(`shots/${id}/${id}${ext}`);
+  for (const ext of RASTER_EXTS) rasterCandidates.push(`shots/${id}${ext}`);
+  for (const ext of RASTER_EXTS) rasterCandidates.push(`docs/thumbs/${id}${ext}`);
+
+  // SVG fallback only when no raster image exists.
+  if (usablePreview && previewExt === '.svg') svgCandidates.push(usablePreview);
+  svgCandidates.push(`thumbs/${id}.svg`);
+  svgCandidates.push(`docs/thumbs/${id}.svg`);
 
   const seen = new Set();
-  for (const rel of candidates) {
+  for (const rel of [...rasterCandidates, ...svgCandidates]) {
     if (seen.has(rel)) continue;
     seen.add(rel);
     const mediaType = IMAGE_MEDIA_TYPES[extname(rel).toLowerCase()];
@@ -127,14 +289,6 @@ export function findThumbnail({ root, siteDir, id, preview = null, baseUrl = SIT
   }
   return undefined;
 }
-
-const LICENCE_URLS = {
-  'CC0-1.0': 'https://creativecommons.org/publicdomain/zero/1.0/',
-  'CC-BY-4.0': 'https://creativecommons.org/licenses/by/4.0/',
-};
-export const licenceUrl = (spdx) => LICENCE_URLS[spdx];
-// Only a public-domain dedication lets a piece go uncredited.
-export const creditRequired = (spdx) => spdx !== 'CC0-1.0';
 
 export const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
