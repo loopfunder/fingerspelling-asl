@@ -558,6 +558,14 @@
     }
 
     const isHttp = location.protocol === 'http:' || location.protocol === 'https:';
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
     function renderUI(s) {
       const L = s.activeLetter || '—';
       hudLetter.textContent = L;
@@ -575,7 +583,7 @@
             `</div>`
           : '';
         statsBox.innerHTML = `
-          <div><strong>Slot ${slot} (Letter ${L})</strong> — ${s.meta.note}</div>
+          <div><strong>Slot ${escapeHtml(slot)} (Letter ${escapeHtml(L)})</strong> — ${escapeHtml(s.meta.note)}</div>
           <div style="margin-top:6px;">
             FK 21-landmark confidence: <strong>${(s.meta.fk_confidence * 100).toFixed(1)}%</strong> ·
             Max capsule penetration: <strong>${s.meta.worst_penetration_mm.toFixed(2)} mm</strong><br/>

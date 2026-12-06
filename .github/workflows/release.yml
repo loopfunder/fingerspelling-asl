@@ -65,7 +65,7 @@ jobs:
           set -euo pipefail
           BLENDER_BIN="/tmp/blender-5.3.0-linux-x64/blender"
           node tools/build-speller-bundle.mjs
-          node tools/remix/fetch-desk-credits.mjs --out /tmp/credits.json || cp desk/credits.json /tmp/credits.json
+          node tools/remix/fetch-desk-credits.mjs --out /tmp/credits.json --fallback desk/credits.json || cp desk/credits.json /tmp/credits.json
           node tools/remix/build-release.mjs --out dist --usdz --verify --blender "$BLENDER_BIN" --credits /tmp/credits.json
 
       - name: Publish GitHub Release

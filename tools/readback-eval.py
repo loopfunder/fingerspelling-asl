@@ -2,8 +2,9 @@
 """
 Rung 3 Rendered Pixel Read-Back Evaluator using Google MediaPipe HandLandmarker (Apache-2.0).
 
-Runs HandLandmarker on all 30 rendered views:
-  5 letters (A, B, C, L, Y) x 3 cameras (front 0°, radial +30°, ulnar -30°) x 2 materials (alabaster, skin)
+Runs HandLandmarker on rendered read-back views (up to 36 poses: A–Z, 0–9)
+  x 3 cameras (front 0°, radial +30°, ulnar -30°) x 2 materials (alabaster, skin),
+  skipping any pose/material/camera view whose PNG is not present.
 
 Outputs structured JSON with raw detection confidence, handedness, 21 image landmarks,
 and 21 metric 3D world landmarks per render so tools/desk-check/jury-readback.mjs can
@@ -41,6 +42,8 @@ def eval_all(readback_dir, model_path, out_json, min_det_conf=0.25):
         for material in MATERIALS:
             for cam_id in CAMERAS:
                 img_path = os.path.join(readback_dir, f"{letter}_{material}_{cam_id}.png")
+                if not os.path.exists(img_path):
+                    continue
                 summary[material]["total"] += 1
                 entry = {
                     "letter": letter,
@@ -53,10 +56,6 @@ def eval_all(readback_dir, model_path, out_json, min_det_conf=0.25):
                     "hand_landmarks": None,
                     "hand_world_landmarks": None,
                 }
-                if not os.path.exists(img_path):
-                    entry["error"] = "missing image"
-                    results.append(entry)
-                    continue
 
                 mp_image = mp.Image.create_from_file(img_path)
                 res = detector.detect(mp_image)

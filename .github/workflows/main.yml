@@ -83,7 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           SERVED="pose_json,gltf,glb,usdz"
-          node tools/remix/fetch-desk-credits.mjs --out _site/credits.json || cp desk/credits.json _site/credits.json
+          node tools/remix/fetch-desk-credits.mjs --out _site/credits.json --fallback desk/credits.json || cp desk/credits.json _site/credits.json
           node tools/remix/build-pose-catalog.mjs --site _site --credits _site/credits.json --out _site/catalog.json --served "$SERVED"
 
       - uses: actions/upload-pages-artifact@v3

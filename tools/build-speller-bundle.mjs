@@ -342,6 +342,15 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
       letterButtons.set(L, btn);
     }
 
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     function renderUI(s) {
       const L = s.activeLetter || '—';
       hudLetter.textContent = L;
@@ -349,7 +358,7 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
         hudMaker.textContent = s.meta.handle;
         hudMeta.textContent = s.meta.licence + ' · attested_original · FK ' + (s.meta.fk_confidence * 100).toFixed(1) + '%';
         statsBox.innerHTML =
-          '<div><strong>Slot ' + s.meta.slot + ' (Letter ' + L + ')</strong> — ' + s.meta.note + '</div>' +
+          '<div><strong>Slot ' + escapeHtml(s.meta.slot) + ' (Letter ' + escapeHtml(L) + ')</strong> — ' + escapeHtml(s.meta.note) + '</div>' +
           '<div style="margin-top:6px;">FK 21-landmark confidence: <strong>' + (s.meta.fk_confidence * 100).toFixed(1) + '%</strong> · ' +
           'Max capsule penetration: <strong>' + s.meta.worst_penetration_mm.toFixed(2) + ' mm</strong><br/>' +
           'Review ledger (<code>reviews.json</code>): <strong>' + (s.review?.signer_reviewed ? 'signer-reviewed' : 'machine-checked') + '</strong></div>';
