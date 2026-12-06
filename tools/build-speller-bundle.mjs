@@ -278,6 +278,8 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
     }
 
     let html = readFileSync(join(REPO_ROOT, 'index.html'), 'utf8');
+    // The share/save tools need src/share.js, which this single-file export does not carry.
+    html = html.replace(/[ \t]*<!-- share-tools:start -->[\s\S]*?<!-- share-tools:end -->\n?/, '');
     const threeSrc = readFileSync(join(REPO_ROOT, 'vendor', 'three.mjs'), 'utf8');
     const spellerSrc = readFileSync(join(REPO_ROOT, 'src', 'speller.js'), 'utf8');
 

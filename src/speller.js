@@ -6,6 +6,30 @@
 
 import * as THREE from '../vendor/three.mjs';
 
+// Vertical field of view of the speller camera, and how much room is left around the hand.
+export const CAMERA_VFOV_DEG = 36;
+export const FRAME_MARGIN = 1.18;
+
+// Size of the WebGL drawing buffer for a canvas shown at cssW x cssH CSS pixels.
+// Both sides use the same ratio, so the drawing always has the shape of its box.
+export function drawingBufferSize(cssW, cssH, devicePixelRatio = 1, maxRatio = 2) {
+  const pixelRatio = Math.min(Math.max(Number(devicePixelRatio) || 1, 1), maxRatio);
+  return {
+    width: Math.max(1, Math.round(Math.max(0, cssW) * pixelRatio)),
+    height: Math.max(1, Math.round(Math.max(0, cssH) * pixelRatio)),
+    pixelRatio,
+  };
+}
+
+// Camera distance at which a sphere of the given radius fits inside both the vertical and the
+// horizontal field of view (the horizontal one is narrower on portrait screens).
+export function fitCameraDistance({ radius, vfovDeg = CAMERA_VFOV_DEG, aspect = 1, margin = FRAME_MARGIN }) {
+  const halfV = (vfovDeg * Math.PI) / 360;
+  const halfH = Math.atan(Math.tan(halfV) * Math.max(aspect, 1e-3));
+  const half = Math.min(halfV, halfH);
+  return (radius * margin) / Math.sin(half);
+}
+
 function easeInOutCubic(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
@@ -215,9 +239,10 @@ async function parseEmbeddedGltf(gltfJson) {
   return { root, nodesByName };
 }
 
-export async function mountWordSpeller({ canvas, data, onStateChange }) {
+export async function mountWordSpeller({ canvas, data, onStateChange, onFrame }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  // The drawing buffer is sized in device pixels by drawingBufferSize(); see resize().
+  renderer.setPixelRatio(1);
   if ('outputColorSpace' in renderer && THREE.SRGBColorSpace) {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
   }
@@ -230,7 +255,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
   scene.background = new THREE.Color(0x0c0f16);
   scene.fog = new THREE.FogExp2(0x0c0f16, 0.55);
 
-  const camera = new THREE.PerspectiveCamera(36, 1, 0.02, 12);
+  const camera = new THREE.PerspectiveCamera(CAMERA_VFOV_DEG, 1, 0.02, 12);
 
   // Studio 3-point museum softbox lighting calibrated for warm alabaster + brushed bronze
   const hemi = new THREE.HemisphereLight(0xf6efe6, 0x161c28, 0.65);
@@ -306,24 +331,108 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
 
   let needsRender = true;
 
-  // Orbit camera state (drag to rotate, wheel to zoom)
+  // Frame the hand itself (wrist to fingertips), not the plinth. Each pose's bounds are measured
+  // once; the camera frames the union of the poses in the current word (plus the rest pose and
+  // any J/Z motion path), so the whole hand stays in view for every letter of that word.
+  // A few letters (G, H point sideways; P, Q point down) reach far, so a single union over all
+  // 36 poses would leave the hand small in every other word.
+  const wristJoint = nodesByName.get('Wrist_Joint') || handScene;
+  const poseBoxes = {};
+  for (const key of Object.keys(poseQuats)) {
+    applyPoseBlend(key, key, 1, 0);
+    handScene.updateMatrixWorld(true);
+    poseBoxes[key] = new THREE.Box3().expandByObject(wristJoint);
+  }
+  applyPoseBlend('NEUTRAL', 'NEUTRAL', 1, 0);
+
+  const handBox = new THREE.Box3();
+  const shifted = new THREE.Box3();
+  const offset = new THREE.Vector3();
+  function measureHandBox(tokens) {
+    handBox.makeEmpty();
+    for (const key of ['NEUTRAL', ...tokens]) {
+      const box = poseBoxes[key];
+      if (!box) continue;
+      handBox.union(box);
+      for (const pt of getMotionPath(key) || []) {
+        handBox.union(shifted.copy(box).translate(offset.set(pt[0] || 0, pt[1] || 0, pt[2] || 0)));
+      }
+    }
+    if (state.mirrored) {
+      const minX = handBox.min.x;
+      handBox.min.x = -handBox.max.x;
+      handBox.max.x = -minX;
+    }
+    return handBox;
+  }
+
+  // frameGoal is where the camera should look; frameNow eases towards it so a new word does not
+  // jump the view.
+  const frameGoal = { x: 0, y: 0.33, z: 0, r: 0.15 };
+  const frameNow = { ...frameGoal };
+  const sizeTmp = new THREE.Vector3();
+  const centerTmp = new THREE.Vector3();
+  function setFrameGoal(tokens, { snap = false } = {}) {
+    const box = measureHandBox(tokens);
+    if (box.isEmpty()) return;
+    box.getCenter(centerTmp);
+    frameGoal.x = centerTmp.x;
+    frameGoal.y = centerTmp.y;
+    frameGoal.z = centerTmp.z;
+    frameGoal.r = box.getSize(sizeTmp).length() / 2;
+    if (snap) Object.assign(frameNow, frameGoal);
+    needsRender = true;
+  }
+  function easeFrame(dt) {
+    let moving = false;
+    for (const k of ['x', 'y', 'z', 'r']) {
+      const diff = frameGoal[k] - frameNow[k];
+      if (Math.abs(diff) > 1e-5) {
+        frameNow[k] += diff * Math.min(1, dt * 7);
+        moving = true;
+      } else {
+        frameNow[k] = frameGoal[k];
+      }
+    }
+    if (moving) updateCamera();
+  }
+
+  // Orbit camera state (drag to rotate, wheel to zoom). `zoom` scales the distance at which the
+  // whole hand fits the current canvas shape; `lift` raises the look-at point (metres).
   const CAMERA_PRESETS = {
-    front: { az: 0.0, el: 0.08, dist: 0.72, targetY: 0.25 },
-    hero: { az: -0.44, el: 0.16, dist: 0.74, targetY: 0.25 },
-    opposite: { az: 0.48, el: 0.14, dist: 0.74, targetY: 0.25 },
-    macro: { az: -0.22, el: 0.12, dist: 0.46, targetY: 0.31 },
+    front: { az: 0.0, el: 0.08, zoom: 1.0, lift: 0 },
+    hero: { az: -0.44, el: 0.16, zoom: 1.03, lift: 0 },
+    opposite: { az: 0.48, el: 0.14, zoom: 1.03, lift: 0 },
+    macro: { az: -0.22, el: 0.12, zoom: 0.64, lift: 0.05 },
   };
   const camState = { ...CAMERA_PRESETS.front, dragging: false, lastX: 0, lastY: 0 };
+  const corner = new THREE.Vector3();
 
   function updateCamera() {
     needsRender = true;
-    const x = camState.dist * Math.cos(camState.el) * Math.sin(camState.az);
-    const y = camState.targetY + camState.dist * Math.sin(camState.el);
-    const z = camState.dist * Math.cos(camState.el) * Math.cos(camState.az);
-    camera.position.set(x, y, z);
-    camera.lookAt(0, camState.targetY, 0);
+    const fitDist = fitCameraDistance({ radius: frameNow.r, vfovDeg: camera.fov, aspect: camera.aspect, margin: FRAME_MARGIN });
+    const dist = fitDist * camState.zoom;
+    const ty = frameNow.y + camState.lift;
+    camera.position.set(
+      frameNow.x + dist * Math.cos(camState.el) * Math.sin(camState.az),
+      ty + dist * Math.sin(camState.el),
+      frameNow.z + dist * Math.cos(camState.el) * Math.cos(camState.az),
+    );
+    camera.lookAt(frameNow.x, ty, frameNow.z);
+    // Keep the fog the same strength on the hand whatever the distance.
+    scene.fog.density = (0.55 * 0.72) / dist;
+    camera.updateMatrixWorld(true);
+    // Report where the hand's bounds land on screen (0..1, top-left origin) for layout checks.
+    let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
+    for (let i = 0; i < 8; i++) {
+      corner.set(i & 1 ? handBox.max.x : handBox.min.x, i & 2 ? handBox.max.y : handBox.min.y, i & 4 ? handBox.max.z : handBox.min.z);
+      corner.project(camera);
+      const sx = (corner.x + 1) / 2;
+      const sy = (1 - corner.y) / 2;
+      x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
+    }
+    canvas.dataset.handFrame = [x0, y0, x1, y1].map((v) => v.toFixed(4)).join(',');
   }
-  updateCamera();
 
   canvas.addEventListener('pointerdown', (e) => {
     camState.dragging = true;
@@ -344,7 +453,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
   canvas.addEventListener('pointerup', () => { camState.dragging = false; });
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
-    camState.dist = Math.max(0.34, Math.min(1.35, camState.dist + e.deltaY * 0.0008));
+    camState.zoom = Math.max(0.47, Math.min(1.9, camState.zoom + e.deltaY * 0.0011));
     updateCamera();
   }, { passive: false });
 
@@ -383,6 +492,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
     state.elapsed = 0;
     state.playing = autoPlay && tokens.length > 0;
     state.activeLetter = tokens[0] || null;
+    setFrameGoal(tokens);
     if (!tokens.length) {
       applyPoseBlend('NEUTRAL', 'NEUTRAL', 1, 0);
     } else if (!state.playing) {
@@ -401,6 +511,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
     state.activeLetter = letter;
     state.playing = false;
     state.phase = 'hold';
+    setFrameGoal([letter]);
     applyPoseBlend(letter, letter, 1, 0);
     notify();
   }
@@ -408,6 +519,8 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
   function setMirrored(val) {
     state.mirrored = Boolean(val);
     mirrorPivot.scale.x = state.mirrored ? -1 : 1;
+    setFrameGoal(state.tokens, { snap: true });
+    updateCamera();
     notify();
   }
 
@@ -432,6 +545,45 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
     updateCamera();
   }
 
+  // Play the current word once from its first letter (used while saving a clip).
+  function restart() {
+    if (!state.tokens.length) return;
+    state.mode = 'word';
+    state.elapsed = 0;
+    state.activeIndex = 0;
+    state.playing = true;
+    notify();
+  }
+
+  // Seconds one pass of the current word takes at the current speed.
+  function passSeconds() {
+    const segDur = state.transitionSec + state.holdSec;
+    return (segDur * state.tokens.length + 0.55) / state.speed;
+  }
+
+  // Draws one letter, held, into a 2D context (for the "Save picture" strip). The frame is
+  // copied straight after rendering, so no preserved drawing buffer is needed.
+  function renderLetterTo(letter, ctx, x, y, w, h) {
+    if (!availableSet.has(letter)) return false;
+    const motion = getMotionPath(letter);
+    applyPoseBlend(letter, letter, 1, 0, motion ? sampleMotionPath(motion, 1) : null);
+    renderer.render(scene, camera);
+    const sw = canvas.width;
+    const sh = canvas.height;
+    const scale = Math.min(sw / w, sh / h);
+    const cw = w * scale;
+    const ch = h * scale;
+    ctx.drawImage(canvas, (sw - cw) / 2, (sh - ch) / 2, cw, ch, x, y, w, h);
+    needsRender = true;
+    return true;
+  }
+
+  // Put the hand back after renderLetterTo() drew other letters.
+  function restorePose() {
+    if (state.mode === 'single' && state.activeLetter) applyPoseBlend(state.activeLetter, state.activeLetter, 1, 0);
+    needsRender = true;
+  }
+
   function notify() {
     needsRender = true;
     if (typeof onStateChange === 'function') {
@@ -441,17 +593,21 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
     }
   }
 
+  // The drawing buffer follows the canvas's own box. A ResizeObserver catches every change to
+  // that box (side panel content, fonts, banner wrapping), not only window resizes.
   function resize() {
     needsRender = true;
     const rect = canvas.getBoundingClientRect();
-    const w = Math.max(320, Math.floor(rect.width));
-    const h = Math.max(320, Math.floor(rect.height));
-    renderer.setSize(w, h, false);
-    camera.aspect = w / h;
+    if (rect.width < 1 || rect.height < 1) return;
+    const { width, height } = drawingBufferSize(rect.width, rect.height, window.devicePixelRatio || 1);
+    if (canvas.width !== width || canvas.height !== height) renderer.setSize(width, height, false);
+    camera.aspect = rect.width / rect.height;
     camera.updateProjectionMatrix();
+    updateCamera();
   }
   resize();
   window.addEventListener('resize', resize);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(resize).observe(canvas);
 
   let lastTime = performance.now();
   function tick(now) {
@@ -460,6 +616,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
     lastTime = now;
     // Keep paused/hidden views off the GPU; controls request a fresh frame.
     if (document.hidden) return;
+    easeFrame(dt);
     if (state.playing) needsRender = true;
     if (!needsRender) return;
 
@@ -535,9 +692,12 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
 
     renderer.render(scene, camera);
     needsRender = false;
+    if (typeof onFrame === 'function') onFrame(canvas);
   }
 
   setWord('CAB', { autoPlay: true });
+  setFrameGoal(state.tokens, { snap: true });
+  updateCamera();
   requestAnimationFrame(tick);
 
   return {
@@ -547,5 +707,11 @@ export async function mountWordSpeller({ canvas, data, onStateChange }) {
     setPlaying,
     setSpeed,
     setCameraPreset,
+    restart,
+    passSeconds,
+    renderLetterTo,
+    restorePose,
+    getWord: () => state.word,
+    getTokens: () => [...state.tokens],
   };
 }
