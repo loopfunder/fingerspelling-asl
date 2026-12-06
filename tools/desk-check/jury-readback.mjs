@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Classifies MediaPipe 21-landmark detections from the 3 read-back cameras per letter
 // and aggregates each camera as one deterministic judge vote through aggregateJuryVotes.
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyLandmarks } from './lib/asl-classifier.mjs';
@@ -33,14 +33,30 @@ function isMainModule(metaUrl) {
 //     +Y is UP, -X is RADIAL, +Z is TOWARD CAMERA (out of palm)!
 //     Check cross(palmUp=(0,1,0), radial=(-1,0,0)) = (0, 0, +1) = TOWARD CAMERA = OUT OF PALM!
 //   That is a pure SO(3) rotation (det = +1, zero handedness flip)!
-function mpWorldToAnatomical(landmarks) {
+export function mpWorldToAnatomical(landmarks) {
   return landmarks.map(([x, y, z]) => [x, -y, -z]);
 }
 
-export function evaluateJuryReadback(raw) {
+export function loadMotionPathsByLetter(posesDir = join(REPO_ROOT, 'poses')) {
+  const byLetter = {};
+  if (!posesDir || !existsSync(posesDir)) return byLetter;
+  for (const name of readdirSync(posesDir)) {
+    if (!/^[a-z0-9]{1,8}$/.test(name)) continue;
+    const posePath = join(posesDir, name, 'pose.json');
+    if (!statSync(join(posesDir, name)).isDirectory() || !existsSync(posePath)) continue;
+    const doc = JSON.parse(readFileSync(posePath, 'utf8'));
+    if (typeof doc.letter === 'string' && doc.letter) {
+      byLetter[doc.letter] = doc.motion_path ?? null;
+    }
+  }
+  return byLetter;
+}
+
+export function evaluateJuryReadback(raw, { posesDir = join(REPO_ROOT, 'poses'), motionPathsByLetter = null } = {}) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.renders)) {
     throw new Error('Invalid MediaPipe detections payload: renders array is required');
   }
+  const motionPaths = motionPathsByLetter ?? loadMotionPathsByLetter(posesDir);
 
   const byLetterMat = new Map();
   const extraSet = new Set();
@@ -90,7 +106,12 @@ export function evaluateJuryReadback(raw) {
         }
 
         const worldAnat = mpWorldToAnatomical(r.hand_world_landmarks);
-        const cls = classifyLandmarks(worldAnat);
+        const motionPath = Object.prototype.hasOwnProperty.call(motionPaths, letter) ? motionPaths[letter] : null;
+        const cls = classifyLandmarks(worldAnat, {
+          worldLandmarks: worldAnat,
+          worldAxis: 'mediapipe-y-up',
+          motionPath,
+        });
         const targetScore = cls.scores[letter] ?? 0;
         const targetFit = cls.fits[letter] ?? 0;
         // Camera judge vote score = target letter classifier confidence (exact deterministic vote in [0, 1])
@@ -150,13 +171,14 @@ export function evaluateJuryReadback(raw) {
 export function runJuryReadback({
   inPath = join(REPO_ROOT, 'renders', 'readback', 'mediapipe-detections.json'),
   outPath = join(REPO_ROOT, 'renders', 'readback', 'jury-results.json'),
+  posesDir = join(REPO_ROOT, 'poses'),
   log = console.log,
 } = {}) {
   if (!existsSync(inPath)) {
     throw new Error(`Missing MediaPipe detections file: ${inPath}`);
   }
   const raw = JSON.parse(readFileSync(inPath, 'utf8'));
-  const out = evaluateJuryReadback(raw);
+  const out = evaluateJuryReadback(raw, { posesDir });
   mkdirSync(dirname(resolve(outPath)), { recursive: true });
   writeFileSync(outPath, JSON.stringify(out, null, 2) + '\n', 'utf8');
 

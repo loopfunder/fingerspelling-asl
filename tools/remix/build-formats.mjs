@@ -2,7 +2,8 @@
 // Build binary .glb and (with --usdz) apex-frame .usdz into --out for every built pose.
 // NEVER writes into the repository's poses/ directory.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CATALOG_DIR, gltfToGlb, isMainModule, parseGlb, PIECE_ID, PROJECT } from './lib.mjs';
@@ -48,25 +49,27 @@ export function buildFormats({
   log = console.log,
 } = {}) {
   if (!outDir) throw new Error('buildFormats requires outDir');
-  assertSafeOutDir(root, outDir);
+  const absRoot = resolve(root);
+  const absOutDir = resolve(outDir);
+  assertSafeOutDir(absRoot, absOutDir);
 
-  const selectedIds = Array.isArray(ids) && ids.length ? ids : discoverBuiltPoseIds(root);
+  const selectedIds = Array.isArray(ids) && ids.length ? ids : discoverBuiltPoseIds(absRoot);
   if (selectedIds.length === 0) {
     throw new Error('No built poses with part.gltf found');
   }
 
-  const exportScript = join(root, 'tools', 'remix', 'export_usdz.py');
-  const verifyScript = join(root, 'tools', 'remix', 'verify_formats.py');
+  const exportScript = join(absRoot, 'tools', 'remix', 'export_usdz.py');
+  const verifyScript = join(absRoot, 'tools', 'remix', 'verify_formats.py');
   const results = [];
 
   for (const id of selectedIds) {
-    const poseAbs = join(root, CATALOG_DIR, id, POSE_FILE);
-    const gltfAbs = join(root, CATALOG_DIR, id, 'part.gltf');
+    const poseAbs = join(absRoot, CATALOG_DIR, id, POSE_FILE);
+    const gltfAbs = join(absRoot, CATALOG_DIR, id, 'part.gltf');
     if (!existsSync(gltfAbs)) {
       throw new Error(`Missing part.gltf for pose '${id}': ${gltfAbs}`);
     }
 
-    const outPoseDir = join(outDir, CATALOG_DIR, id);
+    const outPoseDir = join(absOutDir, CATALOG_DIR, id);
     mkdirSync(outPoseDir, { recursive: true });
 
     const glbAbs = join(outPoseDir, 'part.glb');
@@ -79,22 +82,27 @@ export function buildFormats({
 
     if (usdz) {
       usdzAbs = join(outPoseDir, 'part.usdz');
-      execFileSync(
-        blender,
-        ['-b', '--factory-startup', '-noaudio', '--python', exportScript, '--', gltfAbs, usdzAbs, '--pose', poseAbs],
-        { stdio: 'pipe', encoding: 'utf8' },
-      );
-      if (!existsSync(usdzAbs) || !statSync(usdzAbs).isFile() || statSync(usdzAbs).size === 0) {
-        throw new Error(`USDZ export did not produce a valid file for pose '${id}': ${usdzAbs}`);
-      }
-      if (verify) {
-        const out = execFileSync(
+      const blenderCwd = mkdtempSync(join(tmpdir(), 'asl-blender-cwd-'));
+      try {
+        execFileSync(
           blender,
-          ['-b', '--factory-startup', '-noaudio', '--python', verifyScript, '--', gltfAbs, usdzAbs, '--pose', poseAbs],
-          { stdio: 'pipe', encoding: 'utf8' },
+          ['-b', '--factory-startup', '-noaudio', '--python', exportScript, '--', gltfAbs, usdzAbs, '--pose', poseAbs],
+          { cwd: blenderCwd, stdio: 'pipe', encoding: 'utf8' },
         );
-        const match = out.match(/VERIFY_JSON:\s*(\{.*\})/);
-        if (match) verifyReport = JSON.parse(match[1]);
+        if (!existsSync(usdzAbs) || !statSync(usdzAbs).isFile() || statSync(usdzAbs).size === 0) {
+          throw new Error(`USDZ export did not produce a valid file for pose '${id}': ${usdzAbs}`);
+        }
+        if (verify) {
+          const out = execFileSync(
+            blender,
+            ['-b', '--factory-startup', '-noaudio', '--python', verifyScript, '--', gltfAbs, usdzAbs, '--pose', poseAbs],
+            { cwd: blenderCwd, stdio: 'pipe', encoding: 'utf8' },
+          );
+          const match = out.match(/VERIFY_JSON:\s*(\{.*\})/);
+          if (match) verifyReport = JSON.parse(match[1]);
+        }
+      } finally {
+        rmSync(blenderCwd, { recursive: true, force: true });
       }
     }
 

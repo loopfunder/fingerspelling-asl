@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +11,7 @@ import { buildPoseCatalog } from '../tools/remix/build-pose-catalog.mjs';
 import { buildRelease, readZipEntries, writeZip } from '../tools/remix/build-release.mjs';
 import { fetchDeskCredits } from '../tools/remix/fetch-desk-credits.mjs';
 import { loadDeskCredits, VENDOR_OR_MODEL_RE } from '../tools/remix/lib.mjs';
+import { buildSpellerArtifacts } from '../tools/build-speller-bundle.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..');
@@ -764,5 +766,133 @@ test('release.yml and main.yml invoke fetch-desk-credits.mjs fail-closed without
       /fetch-desk-credits\.mjs[^\n]*(?:\|\||;\s*true\b)/,
       `${file} must not wrap fetch-desk-credits.mjs in || cp, || true, or any || fallback`,
     );
+  }
+});
+
+test('fetchDeskCredits --require-complete rejects partial boards before writing and accepts complete boards', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'asl-credits-complete-'));
+  try {
+    const partialOut = join(work, 'partial.json');
+    await assert.rejects(
+      () => fetchDeskCredits({
+        slug: 'fingerspelling-asl',
+        outPath: partialOut,
+        requireComplete: true,
+        posesDir: join(REPO_ROOT, 'poses'),
+        fetchImpl: async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            items: [
+              { item_id: 'a', state: 'merged', by: '~atlas-signer' },
+              { item_id: 'b', state: 'merged', by: '~atlas-signer' },
+              { item_id: 'c', state: 'merged', by: '~atlas-signer' },
+              { item_id: 'l', state: 'merged', by: '~atlas-signer' },
+              { item_id: 'y', state: 'merged', by: '~atlas-signer' },
+            ],
+          }),
+        }),
+      }),
+      /Live Desk credits incomplete.*missing 31 built pose/,
+    );
+    assert.equal(existsSync(partialOut), false, 'partial fetch must throw before writing outPath');
+
+    const slotSubsetOut = join(work, 'subset-fail.json');
+    await assert.rejects(
+      () => fetchDeskCredits({
+        slug: 'fingerspelling-asl',
+        outPath: slotSubsetOut,
+        requireComplete: true,
+        requiredSlots: 'a,b',
+        fetchImpl: async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            items: [{ item_id: 'a', state: 'merged', by: '~atlas-signer' }],
+          }),
+        }),
+      }),
+      /missing 1 built pose\(s\) \(b\)/,
+    );
+
+    const allSlots = [...'abcdefghijklmnopqrstuvwxyz', ...'0123456789'];
+    const fullOut = join(work, 'full.json');
+    const okRes = await fetchDeskCredits({
+      slug: 'fingerspelling-asl',
+      outPath: fullOut,
+      requireComplete: true,
+      posesDir: join(REPO_ROOT, 'poses'),
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          items: allSlots.map((id) => ({ item_id: id, state: 'merged', by: '~atlas-signer' })),
+        }),
+      }),
+    });
+    assert.equal(okRes.count, 36);
+    assert.equal(existsSync(fullOut), true);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test('standalone build-speller-bundle.mjs includes AR Quick Look links and escapes HTML/slot values', () => {
+  const work = mkdtempSync(join(tmpdir(), 'asl-standalone-'));
+  try {
+    buildSpellerArtifacts({ standaloneOutDir: work });
+    const standalone = readFileSync(join(work, 'speller.html'), 'utf8');
+    assert.ok(standalone.includes('MACHINE-CHECKED · PENDING FLUENT DEAF SIGNER REVIEW'));
+    assert.ok(standalone.includes('isHttp'));
+    assert.ok(standalone.includes('rel="ar"'));
+    assert.ok(standalone.includes('part.usdz'));
+    assert.ok(standalone.includes('part.glb'));
+    assert.ok(standalone.includes('part.gltf'));
+    assert.ok(standalone.includes('pose.json'));
+    assert.ok(standalone.includes('catalog.json'));
+    assert.ok(standalone.includes('encodeURIComponent'));
+    assert.ok(standalone.includes('escapeHtml(slot)'));
+    assert.ok(standalone.includes('escapeHtml(L)'));
+    assert.ok(standalone.includes('escapeHtml(s.meta.note)'));
+
+    const indexHtml = readFileSync(join(REPO_ROOT, 'index.html'), 'utf8');
+    assert.ok(indexHtml.includes('encodeURIComponent'));
+    assert.ok(indexHtml.includes('escapeHtml(slot)'));
+    assert.ok(indexHtml.includes('escapeHtml(L)'));
+    assert.ok(indexHtml.includes('escapeHtml(s.meta.note)'));
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test('build-speller-bundle.mjs executes CLI entrypoint when invoked via a symlinked directory path', () => {
+  const work = mkdtempSync(join(tmpdir(), 'asl-speller-symlink-'));
+  try {
+    const miniRepo = join(work, 'real-repo');
+    const linkRepo = join(work, 'symlink-repo');
+    const outDir = join(work, 'standalone');
+    mkdirSync(join(miniRepo, 'poses', 'a'), { recursive: true });
+    for (const file of ['reviews.json', 'index.html']) {
+      cpSync(join(REPO_ROOT, file), join(miniRepo, file));
+    }
+    for (const dir of ['vendor', 'src', 'tools']) {
+      cpSync(join(REPO_ROOT, dir), join(miniRepo, dir), { recursive: true });
+    }
+    for (const f of ['pose.json', 'part.json', 'part.gltf']) {
+      cpSync(join(REPO_ROOT, 'poses', 'a', f), join(miniRepo, 'poses', 'a', f));
+    }
+    symlinkSync(miniRepo, linkRepo);
+
+    execFileSync(
+      process.execPath,
+      [join(linkRepo, 'tools', 'build-speller-bundle.mjs'), '--standalone-dir', outDir],
+      { cwd: work, encoding: 'utf8' },
+    );
+
+    assert.equal(existsSync(join(outDir, 'speller.html')), true, 'symlinked CLI invocation must produce speller.html');
+    assert.equal(existsSync(join(miniRepo, 'poses', 'index.json')), true);
+    assert.equal(existsSync(join(miniRepo, 'poses', 'speller-bundle.json')), true);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
   }
 });

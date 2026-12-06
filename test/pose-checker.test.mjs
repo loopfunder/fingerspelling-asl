@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALLOWED_LICENCES, verifyPoseBundle } from '../tools/desk-check/pose-part.mjs';
-import { checkCapsuleInterpenetration, computeHandFK, loadRigSpec } from '../tools/desk-check/lib/hand-fk.mjs';
+import { checkCapsuleInterpenetration, computeHandFK, interpolatePoseFrame, loadRigSpec } from '../tools/desk-check/lib/hand-fk.mjs';
 import { classifyLandmarks } from '../tools/desk-check/lib/asl-classifier.mjs';
 import { aggregateJuryVotes } from '../tools/desk-check/lib/jury.mjs';
-import { evaluateJuryReadback, runJuryReadback } from '../tools/desk-check/jury-readback.mjs';
+import { evaluateJuryReadback, mpWorldToAnatomical, runJuryReadback } from '../tools/desk-check/jury-readback.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..');
@@ -121,7 +121,8 @@ test('rejects wrong letter submitted to a slot (L pose in slot A, S fist in slot
       kf.thumb = { cmc_oppose: 66, cmc_abduct: -2, mcp: 40, ip: 36 };
     }
   }
-  const fkS = computeHandFK(poseS.keyframes[1], rigSpec);
+  const holdKf = poseS.keyframes.find((kf) => kf.phase === 'hold');
+  const fkS = computeHandFK(holdKf, rigSpec);
   const clsS = classifyLandmarks(fkS.localLandmarks);
   assert.equal(clsS.predicted, 'S');
 });
@@ -199,5 +200,129 @@ test('jury-readback skips unrendered slots and evaluates mediapipe-detections cl
     assert.deepEqual(Object.keys(cliOut.results.skin), ['A', 'B', 'C', 'L', 'Y']);
   } finally {
     rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test('rejects intermediate transition-frame interpenetration even when all keyframes pass', () => {
+  const files = loadSlotBundle('1');
+  const pose = JSON.parse(files[0].text);
+  // Strip transition waypoints so only frames 1, 14, 34, 48 remain; each keyframe passes individually
+  pose.keyframes = pose.keyframes.filter((kf) => kf.frame === 1 || kf.frame === 14 || kf.frame === 34 || kf.frame === 48);
+  for (const kf of pose.keyframes) {
+    assert.equal(checkCapsuleInterpenetration(kf, rigSpec).ok, true, `keyframe ${kf.frame} should pass individually`);
+  }
+  files[0].text = JSON.stringify(pose);
+  const res = verifyPoseBundle({ itemId: '1', files, rigSpec });
+  assert.equal(res.accepted, false);
+  assert.match(res.reason, /interpenetration/);
+});
+
+test('rejects subframe t=0.85 interpenetration even when keyframes, integer frames, and t=0.5 midpoints pass', () => {
+  const files = loadSlotBundle('n');
+  const pose = JSON.parse(files[0].text);
+  // Reintroduce the early-thumb-tuck transition across 7->10 where frames 7, 8, 9, 10 and t=0.5 pass,
+  // while t=0.85 sweeps pinky_dist through thumb_dist (> 4.50 mm).
+  pose.keyframes[1].thumb = { cmc_oppose: 60, cmc_abduct: -8, mcp: 22, ip: 16 };
+  pose.keyframes[2].thumb = { cmc_oppose: 60, cmc_abduct: -8, mcp: 22, ip: 16 };
+  const kfs = [...pose.keyframes].sort((a, b) => a.frame - b.frame);
+  for (let f = 1; f <= pose.frame_count; f++) {
+    let fp = kfs[0];
+    for (let i = 0; i < kfs.length - 1; i++) {
+      if (kfs[i].frame <= f && kfs[i + 1].frame >= f) {
+        fp = interpolatePoseFrame(kfs[i], kfs[i + 1], (f - kfs[i].frame) / (kfs[i + 1].frame - kfs[i].frame));
+        break;
+      }
+    }
+    assert.equal(checkCapsuleInterpenetration(fp, rigSpec).ok, true, `integer frame ${f} should pass`);
+  }
+  for (let i = 0; i < kfs.length - 1; i++) {
+    assert.equal(checkCapsuleInterpenetration(interpolatePoseFrame(kfs[i], kfs[i + 1], 0.5), rigSpec).ok, true, `midpoint ${i} should pass`);
+  }
+  assert.equal(checkCapsuleInterpenetration(interpolatePoseFrame(kfs[1], kfs[2], 0.85), rigSpec).ok, false, 't=0.85 must collide');
+
+  files[0].text = JSON.stringify(pose);
+  const res = verifyPoseBundle({ itemId: 'n', files, rigSpec });
+  assert.equal(res.accepted, false);
+  assert.match(res.reason, /interpenetration/);
+});
+
+test('rejects degenerate zero, NaN, Infinity, and collinear landmarks cleanly', () => {
+  const zeros = Array.from({ length: 21 }, () => [0, 0, 0]);
+  const validFk = computeHandFK(JSON.parse(loadSlotBundle('a')[0].text).keyframes[1], rigSpec);
+
+  const nanLandmarks = validFk.localLandmarks.map((pt, i) => (i === 4 ? [NaN, pt[1], pt[2]] : [...pt]));
+  const infLandmarks = validFk.localLandmarks.map((pt, i) => (i === 8 ? [pt[0], Infinity, pt[2]] : [...pt]));
+  const collinear = validFk.localLandmarks.map((pt, i) => [0, i * 0.01, 0]);
+
+  for (const [label, lm, opts] of [
+    ['all-zero', zeros, {}],
+    ['NaN coordinate', nanLandmarks, {}],
+    ['Infinity coordinate', infLandmarks, {}],
+    ['collinear palm', collinear, {}],
+    ['degenerate worldLandmarks', validFk.localLandmarks, { worldLandmarks: zeros, worldAxis: 'blender-z-up' }],
+  ]) {
+    const cls = classifyLandmarks(lm, opts);
+    assert.equal(cls.predicted, null, `${label} predicted should be null`);
+    assert.equal(cls.confidence, 0, `${label} confidence should be 0`);
+    assert.equal(cls.fit, 0, `${label} fit should be 0`);
+    assert.equal(cls.runnerUp, null, `${label} runnerUp should be null`);
+    assert.equal(cls.runnerUpConfidence, 0, `${label} runnerUpConfidence should be 0`);
+    assert.equal(cls.features, null, `${label} features should be null`);
+    assert.equal(cls.degenerate, true, `${label} degenerate should be true`);
+    assert.ok(typeof cls.reason === 'string' && cls.reason.length > 0, `${label} missing reason`);
+    for (const v of Object.values(cls.scores)) assert.equal(v, 0);
+    for (const v of Object.values(cls.fits)) assert.equal(v, 0);
+  }
+});
+
+test('evaluateJuryReadback classifies all 36 letters (A-Z, 0-9) across 3 camera yaws using motion_path', () => {
+  const slots = [...'abcdefghijklmnopqrstuvwxyz', ...'0123456789'];
+  const blenderToMpWorld = (pt, yawDeg) => {
+    const r = (yawDeg * Math.PI) / 180;
+    const x = pt[0] * Math.cos(r) - pt[1] * Math.sin(r);
+    const y = pt[0] * Math.sin(r) + pt[1] * Math.cos(r);
+    const z = pt[2];
+    return [x, -z, y];
+  };
+
+  const renders = [];
+  for (const slot of slots) {
+    const pose = JSON.parse(readFileSync(join(REPO_ROOT, 'poses', slot, 'pose.json'), 'utf8'));
+    const apexFrame = Math.round((pose.hold_range[0] + pose.hold_range[1]) / 2);
+    const kfs = [...pose.keyframes].sort((a, b) => a.frame - b.frame);
+    let apexPose = kfs[0];
+    for (let i = 0; i < kfs.length - 1; i++) {
+      if (kfs[i].frame <= apexFrame && kfs[i + 1].frame >= apexFrame) {
+        const t = (apexFrame - kfs[i].frame) / (kfs[i + 1].frame - kfs[i].frame);
+        apexPose = interpolatePoseFrame(kfs[i], kfs[i + 1], t);
+        break;
+      }
+    }
+    const fk = computeHandFK(apexPose, rigSpec);
+    for (const [camName, yaw] of [['cam_front_0', 0], ['cam_radial_p30', 30], ['cam_ulnar_m30', -30]]) {
+      const mpWorld = fk.worldLandmarks.map((p) => blenderToMpWorld(p, yaw));
+      assert.equal(mpWorldToAnatomical(mpWorld).length, 21);
+      renders.push({
+        letter: pose.letter,
+        material: 'skin',
+        camera: camName,
+        detected: true,
+        handedness: 'Right',
+        handedness_score: 0.99,
+        hand_world_landmarks: mpWorld,
+      });
+    }
+  }
+
+  const res = evaluateJuryReadback({ detector: 'synthetic-fk', renders });
+  assert.equal(Object.keys(res.results.skin).length, 36);
+  for (const slot of slots) {
+    const L = slot.toUpperCase();
+    const entry = res.results.skin[L];
+    assert.ok(entry, `missing skin jury result for ${L}`);
+    assert.equal(entry.detected_cameras, 3, `${L} detected_cameras`);
+    assert.equal(entry.correct_top1_cameras, 3, `${L} correct_top1_cameras`);
+    assert.equal(entry.jury.accepted, true, `${L} jury failed: median=${entry.jury.medianScore}`);
+    assert.ok(entry.jury.medianScore >= 0.70, `${L} medianScore ${entry.jury.medianScore} < 0.70`);
   }
 });

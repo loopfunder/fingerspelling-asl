@@ -55,6 +55,50 @@
       }
     },
     {
+      "frame": 9,
+      "phase": "neutral",
+      "forearm": [
+        0,
+        0,
+        -4.9
+      ],
+      "wrist": [
+        3.7,
+        -9.8,
+        -14.8
+      ],
+      "thumb": {
+        "cmc_oppose": 18,
+        "cmc_abduct": 14,
+        "mcp": 10,
+        "ip": 8
+      },
+      "index": {
+        "mcp_flex": 2,
+        "mcp_splay": 20,
+        "pip": 2,
+        "dip": 2
+      },
+      "middle": {
+        "mcp_flex": 2,
+        "mcp_splay": -16,
+        "pip": 2,
+        "dip": 2
+      },
+      "ring": {
+        "mcp_flex": 82,
+        "mcp_splay": -2,
+        "pip": 102,
+        "dip": 68
+      },
+      "pinky": {
+        "mcp_flex": 82,
+        "mcp_splay": -4,
+        "pip": 98,
+        "dip": 64
+      }
+    },
+    {
       "frame": 14,
       "phase": "hold",
       "forearm": [
@@ -116,6 +160,50 @@
         "cmc_abduct": 14,
         "mcp": 18,
         "ip": 14
+      },
+      "index": {
+        "mcp_flex": 2,
+        "mcp_splay": 20,
+        "pip": 2,
+        "dip": 2
+      },
+      "middle": {
+        "mcp_flex": 2,
+        "mcp_splay": -16,
+        "pip": 2,
+        "dip": 2
+      },
+      "ring": {
+        "mcp_flex": 82,
+        "mcp_splay": -2,
+        "pip": 102,
+        "dip": 68
+      },
+      "pinky": {
+        "mcp_flex": 82,
+        "mcp_splay": -4,
+        "pip": 98,
+        "dip": 64
+      }
+    },
+    {
+      "frame": 39,
+      "phase": "neutral",
+      "forearm": [
+        0,
+        0,
+        -5.1
+      ],
+      "wrist": [
+        3.9,
+        -10.3,
+        -15.4
+      ],
+      "thumb": {
+        "cmc_oppose": 18,
+        "cmc_abduct": 14,
+        "mcp": 10,
+        "ip": 8
       },
       "index": {
         "mcp_flex": 2,

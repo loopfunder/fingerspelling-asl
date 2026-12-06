@@ -3,7 +3,7 @@
 // under poses/*/ using pure-Node apex-frame quaternion math (no Blender required in CI),
 // cross-checking against part.gltf apex animation frames whenever present.
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyPoseBundle } from './desk-check/pose-part.mjs';
@@ -328,20 +328,7 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
     const slotSummary = availableLetters.length === 36 ? 'A–Z, 0–9' : availableLetters.join(', ');
     if (availLettersText) availLettersText.textContent = slotSummary;
     if (bannerSlots) bannerSlots.textContent = '(' + availableLetters.length + ' of 36 slots: ' + slotSummary + ')';
-    const letterButtons = new Map();
-    for (const L of availableLetters) {
-      const info = data.letters[L];
-      const btn = document.createElement('button');
-      btn.className = 'letter-btn';
-      btn.innerHTML = '<strong>' + L + '</strong><span>' + Math.round((info.fk_confidence || 0) * 100) + '% FK</span>';
-      btn.addEventListener('click', () => {
-        wordInput.value = L;
-        speller.holdSingleLetter(L);
-      });
-      letterGrid.appendChild(btn);
-      letterButtons.set(L, btn);
-    }
-
+    const isHttp = location.protocol === 'http:' || location.protocol === 'https:';
     function escapeHtml(value) {
       return String(value ?? '')
         .replace(/&/g, '&amp;')
@@ -350,6 +337,19 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
     }
+    const letterButtons = new Map();
+    for (const L of availableLetters) {
+      const info = data.letters[L];
+      const btn = document.createElement('button');
+      btn.className = 'letter-btn';
+      btn.innerHTML = '<strong>' + escapeHtml(L) + '</strong><span>' + Math.round((info.fk_confidence || 0) * 100) + '% FK</span>';
+      btn.addEventListener('click', () => {
+        wordInput.value = L;
+        speller.holdSingleLetter(L);
+      });
+      letterGrid.appendChild(btn);
+      letterButtons.set(L, btn);
+    }
 
     function renderUI(s) {
       const L = s.activeLetter || '—';
@@ -357,11 +357,23 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
       if (s.meta) {
         hudMaker.textContent = s.meta.handle;
         hudMeta.textContent = s.meta.licence + ' · attested_original · FK ' + (s.meta.fk_confidence * 100).toFixed(1) + '%';
+        const slot = s.meta.slot;
+        const safeSlot = escapeHtml(encodeURIComponent(String(slot ?? '')));
+        const assetLinks = isHttp
+          ? '<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;">' +
+            '<a rel="ar" href="poses/' + safeSlot + '/part.usdz" style="color:#d6b070;font-weight:600;text-decoration:underline;">View in AR (.usdz)<img src="thumbs/' + safeSlot + '.jpg" alt="" style="display:none"/></a>' +
+            '<a href="poses/' + safeSlot + '/part.glb" download style="color:#98a2b3;">part.glb</a>' +
+            '<a href="poses/' + safeSlot + '/part.gltf" download style="color:#98a2b3;">part.gltf</a>' +
+            '<a href="poses/' + safeSlot + '/pose.json" download style="color:#98a2b3;">pose.json</a>' +
+            '<a href="catalog.json" style="color:#98a2b3;">catalog.json</a>' +
+            '</div>'
+          : '';
         statsBox.innerHTML =
-          '<div><strong>Slot ' + escapeHtml(s.meta.slot) + ' (Letter ' + escapeHtml(L) + ')</strong> — ' + escapeHtml(s.meta.note) + '</div>' +
+          '<div><strong>Slot ' + escapeHtml(slot) + ' (Letter ' + escapeHtml(L) + ')</strong> — ' + escapeHtml(s.meta.note) + '</div>' +
           '<div style="margin-top:6px;">FK 21-landmark confidence: <strong>' + (s.meta.fk_confidence * 100).toFixed(1) + '%</strong> · ' +
           'Max capsule penetration: <strong>' + s.meta.worst_penetration_mm.toFixed(2) + ' mm</strong><br/>' +
-          'Review ledger (<code>reviews.json</code>): <strong>' + (s.review?.signer_reviewed ? 'signer-reviewed' : 'machine-checked') + '</strong></div>';
+          'Review ledger (<code>reviews.json</code>): <strong>' + (s.review?.signer_reviewed ? 'signer-reviewed' : 'machine-checked') + '</strong></div>' +
+          assetLinks;
       }
       const reviewed = Boolean(s.review?.signer_reviewed);
       hudBadge.className = 'badge ' + (reviewed ? 'reviewed' : 'machine');
@@ -429,7 +441,16 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isMainModule(metaUrl) {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(metaUrl));
+  } catch {
+    return resolve(process.argv[1]) === fileURLToPath(metaUrl);
+  }
+}
+
+if (isMainModule(import.meta.url)) {
   const outIdx = process.argv.indexOf('--standalone-dir');
   const standaloneOutDir = outIdx >= 0 ? process.argv[outIdx + 1] : null;
   buildSpellerArtifacts({ standaloneOutDir });
