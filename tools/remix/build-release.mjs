@@ -191,7 +191,13 @@ export function buildRelease({
     cpSync(src, dst, { recursive: true });
   };
 
-  for (const rel of ['use.txt', 'reviews.json', 'tools/rig/rig-spec.json', 'poses/index.json', ...(LICENCE.files ?? [])]) {
+  const useSrc = join(root, 'use.txt');
+  if (!existsSync(useSrc)) {
+    throw new Error('missing required use.txt');
+  }
+  cpSync(useSrc, join(stage, 'use.txt'));
+
+  for (const rel of ['reviews.json', 'tools/rig/rig-spec.json', 'poses/index.json', ...(LICENCE.files ?? [])]) {
     copyIfExists(rel);
   }
 
