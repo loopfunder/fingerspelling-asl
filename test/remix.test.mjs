@@ -44,6 +44,7 @@ const REGEX_ALLOW_KEYWORDS = new Set([
   'return', 'throw', 'case', 'delete', 'void', 'typeof', 'await', 'yield',
   'in', 'instanceof', 'new', 'else', 'do', 'export', 'default', 'of',
 ]);
+const PAREN_HEADER_KEYWORDS = new Set(['if', 'while', 'for', 'with']);
 
 function decodeJsEscape(code, pos) {
   const ch = code[pos];
@@ -85,7 +86,7 @@ function decodeJsEscape(code, pos) {
 
 function extractJsStringLiterals(code) {
   const out = [];
-  const stack = [{ type: 'code', braceDepth: 0 }];
+  const stack = [{ type: 'code', braceDepth: 0, parenStack: [], pendingHeader: null, afterDot: false }];
   let canBeRegex = true;
   let i = 0;
 
@@ -103,7 +104,7 @@ function extractJsStringLiterals(code) {
       if (ch === '$' && code[i + 1] === '{') {
         if (top.buf) out.push(top.buf);
         top.buf = '';
-        stack.push({ type: 'code', braceDepth: 0 });
+        stack.push({ type: 'code', braceDepth: 0, parenStack: [], pendingHeader: null, afterDot: false });
         canBeRegex = true;
         i += 2;
         continue;
@@ -112,6 +113,9 @@ function extractJsStringLiterals(code) {
         if (top.buf) out.push(top.buf);
         top.buf = '';
         stack.pop();
+        const parent = stack[stack.length - 1];
+        parent.pendingHeader = null;
+        parent.afterDot = false;
         canBeRegex = false;
         i += 1;
         continue;
@@ -173,6 +177,8 @@ function extractJsStringLiterals(code) {
         i += 1;
       }
       canBeRegex = false;
+      top.pendingHeader = null;
+      top.afterDot = false;
       continue;
     }
 
@@ -198,11 +204,15 @@ function extractJsStringLiterals(code) {
       }
       if (buf) out.push(buf);
       canBeRegex = false;
+      top.pendingHeader = null;
+      top.afterDot = false;
       continue;
     }
 
     // Template literal start
     if (ch === '`') {
+      top.pendingHeader = null;
+      top.afterDot = false;
       stack.push({ type: 'template', buf: '' });
       i += 1;
       continue;
@@ -210,6 +220,8 @@ function extractJsStringLiterals(code) {
 
     if (ch === '{') {
       top.braceDepth += 1;
+      top.pendingHeader = null;
+      top.afterDot = false;
       canBeRegex = true;
       i += 1;
       continue;
@@ -218,11 +230,18 @@ function extractJsStringLiterals(code) {
     if (ch === '}') {
       if (top.braceDepth > 0) {
         top.braceDepth -= 1;
+        top.pendingHeader = null;
+        top.afterDot = false;
         canBeRegex = true;
       } else if (stack.length > 1) {
         stack.pop();
+        const parent = stack[stack.length - 1];
+        parent.pendingHeader = null;
+        parent.afterDot = false;
         canBeRegex = false;
       } else {
+        top.pendingHeader = null;
+        top.afterDot = false;
         canBeRegex = true;
       }
       i += 1;
@@ -233,7 +252,15 @@ function extractJsStringLiterals(code) {
       let end = i + 1;
       while (end < code.length && /[A-Za-z0-9_$]/.test(code[end])) end += 1;
       const ident = code.slice(i, end);
-      canBeRegex = REGEX_ALLOW_KEYWORDS.has(ident);
+      canBeRegex = !top.afterDot && REGEX_ALLOW_KEYWORDS.has(ident);
+      if (!top.afterDot && PAREN_HEADER_KEYWORDS.has(ident)) {
+        top.pendingHeader = ident;
+      } else if (!top.afterDot && ident === 'await' && top.pendingHeader === 'for') {
+        top.pendingHeader = 'for-await';
+      } else {
+        top.pendingHeader = null;
+      }
+      top.afterDot = false;
       i = end;
       continue;
     }
@@ -242,23 +269,49 @@ function extractJsStringLiterals(code) {
       let end = i + 1;
       while (end < code.length && /[0-9a-fA-FxXoObBn._eE]/.test(code[end])) end += 1;
       canBeRegex = false;
+      top.pendingHeader = null;
+      top.afterDot = false;
       i = end;
       continue;
     }
 
     if ((ch === '+' && next === '+') || (ch === '-' && next === '-')) {
       canBeRegex = false;
+      top.pendingHeader = null;
+      top.afterDot = false;
       i += 2;
       continue;
     }
 
-    if (ch === ')' || ch === ']' || ch === '.') {
+    if (ch === '(') {
+      top.parenStack.push(top.pendingHeader !== null);
+      top.pendingHeader = null;
+      top.afterDot = false;
+      canBeRegex = true;
+      i += 1;
+      continue;
+    }
+
+    if (ch === ')') {
+      const isHeader = top.parenStack.length ? top.parenStack.pop() : false;
+      canBeRegex = isHeader;
+      top.pendingHeader = null;
+      top.afterDot = false;
+      i += 1;
+      continue;
+    }
+
+    if (ch === ']' || ch === '.') {
       canBeRegex = false;
+      top.pendingHeader = null;
+      top.afterDot = ch === '.';
       i += 1;
       continue;
     }
 
     canBeRegex = true;
+    top.pendingHeader = null;
+    top.afterDot = false;
     i += 1;
   }
 
@@ -277,7 +330,7 @@ function collectJsonStrings(value, out) {
 
 function extractPublicHtmlText(html) {
   const scriptTexts = [];
-  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+  for (const m of html.matchAll(/<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script\s*>/gi)) {
     const attrs = m[1] ?? '';
     const body = m[2] ?? '';
     const typeMatch = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
@@ -295,8 +348,8 @@ function extractPublicHtmlText(html) {
   }
 
   const stripped = html
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, ' ')
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, ' ')
+    .replace(/<style\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/style\s*>/gi, ' ')
+    .replace(/<script\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/script\s*>/gi, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ');
 
   const attrTexts = [];
@@ -307,6 +360,10 @@ function extractPublicHtmlText(html) {
       const name = am[1].toLowerCase();
       const rawVal = am[2] ?? am[3] ?? am[4] ?? '';
       if (!rawVal) continue;
+      if (/^on[a-z]+$/.test(name)) {
+        attrTexts.push(...extractJsStringLiterals(decodeHtmlEntities(rawVal)));
+        continue;
+      }
       const isUserFacing =
         (tag === 'meta' && name === 'content')
         || ((tag === 'input' || tag === 'button' || tag === 'option') && name === 'value')
@@ -499,6 +556,13 @@ test('public-copy sanitizer catches hidden UI strings/attributes without false p
     ['<script> nested template literal', '<html><script>const m = `A ${ok ? `Claude ${x}` : "ok"} B`;</script></html>'],
     ['<script> string after regex + comment', '<html><script>// don\'t break\nconst y = a.replace(/[\'"]/g, "");\nconst z = "costs $5";</script></html>'],
     ['<script application/json>', '<html><script type="application/json">{"note":"OpenAI $5"}</script></html>'],
+    ['<script> regex after if(cond) with apostrophe', '<html><script>if (cond) /abc\'/.test("Claude");</script></html>'],
+    ['<script> regex after while(cond) with apostrophe', '<html><script>while (cond) /abc\'/.test(x); const s = "token";</script></html>'],
+    ['<script> regex after for(;;) with apostrophe', '<html><script>for (;;) /abc\'/.test("OpenAI");</script></html>'],
+    ['<script> regex after nested division in if', '<html><script>if ((a + b) / c > 0) /abc\'/.test("Claude");</script></html>'],
+    ['inline onclick event handler', '<html><body><button onclick="alert(\'Claude\')">Go</button></body></html>'],
+    ['inline onload event handler', '<html><body onload="init(\'token\')">Hi</body></html>'],
+    ['<script> attribute containing >', '<html><script data-x="a>b">const m = "Claude";</script></html>'],
   ];
 
   for (const [label, sample] of badHtmlSamples) {
@@ -517,9 +581,11 @@ test('public-copy sanitizer catches hidden UI strings/attributes without false p
   const safeHtml = [
     '<html><head><style>canvas { cursor: grab; }</style></head>',
     '<body><div style="cursor: pointer;">Hi</div>',
+    '<button onclick="handleTokens(state.tokens)">Go</button>',
     '<script type="module">',
     '// user\'s tokens should not break lexer',
     'const clean = word.replace(/[^A-Z0-9]/g, "");',
+    'const ratio = (a + b) / c; const m = obj.if(1) / 2;',
     's.tokens.forEach((t) => state.tokens.push(t));',
     '</script></body></html>',
   ].join('\n');
@@ -683,4 +749,18 @@ test('release.yml workflow is tag/dispatch-only with contents:write and zero sec
   assert.match(wf, /GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}/);
   assert.match(wf, /\^\(latest\|v\[0-9A-Za-z\._-\]\+\)\$/);
   assert.match(wf, /build-release\.mjs/);
+});
+
+test('release.yml and main.yml invoke fetch-desk-credits.mjs fail-closed without || cp or || true', () => {
+  for (const file of ['release.yml', 'main.yml']) {
+    const wfPath = join(REPO_ROOT, '.github', 'workflows', file);
+    assert.equal(existsSync(wfPath), true, `missing .github/workflows/${file}`);
+    const wf = readFileSync(wfPath, 'utf8');
+    assert.match(wf, /node tools\/remix\/fetch-desk-credits\.mjs[^\n]*--fallback desk\/credits\.json/);
+    assert.doesNotMatch(
+      wf,
+      /fetch-desk-credits\.mjs[^\n]*(?:\|\||;\s*true\b)/,
+      `${file} must not wrap fetch-desk-credits.mjs in || cp, || true, or any || fallback`,
+    );
+  }
 });
