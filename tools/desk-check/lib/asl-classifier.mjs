@@ -1,12 +1,13 @@
 // Licence-free, deterministic 21-landmark geometric ASL fingerspelling classifier.
-// Grounded in published ASL manual alphabet handshape geometry (finger extension,
-// joint flexion, finger adduction/spread, thumb radial abduction vs opposition, and aperture).
+// Grounded in published ASL manual alphabet & numeral handshape geometry (finger extension,
+// joint flexion, finger adduction/spread, crossing, thumb radial abduction vs opposition,
+// aperture, world-space palm orientation, and optional motion_path for dynamic J/Z).
 //
 // Operates identically on:
 //   1. Deterministic 3D Forward Kinematics landmarks (tools/desk-check/lib/hand-fk.mjs)
 //   2. MediaPipe HandLandmarker 3D hand_world_landmarks from rendered pixels (Rung 3 read-back)
 //
-// All features are rigid-transform and uniform-scale invariant via an anatomical palm frame
+// Local features are rigid-transform and uniform-scale invariant via an anatomical palm frame
 // constructed directly from landmarks (0: WRIST, 5: INDEX_MCP, 9: MIDDLE_MCP, 17: PINKY_MCP).
 
 const RAD2DEG = 180 / Math.PI;
@@ -47,7 +48,18 @@ function angleDeg(u, v) {
   return Math.acos(c) * RAD2DEG;
 }
 
-function fingerFeatures(lm, mcpIdx, pipIdx, dipIdx, tipIdx, palmUp, palmScale) {
+function normalizeLandmarks(landmarks) {
+  if (!Array.isArray(landmarks) || landmarks.length !== 21) {
+    throw new Error(`Expected 21 hand landmarks, got ${landmarks?.length ?? 'invalid'}`);
+  }
+  return landmarks.map((p) => (
+    Array.isArray(p)
+      ? [Number(p[0]), Number(p[1]), Number(p[2] ?? 0)]
+      : [Number(p.x), Number(p.y), Number(p.z ?? 0)]
+  ));
+}
+
+function fingerFeatures(lm, mcpIdx, pipIdx, dipIdx, tipIdx, palmUp, palmNormal, palmScale) {
   const mcp = lm[mcpIdx];
   const pip = lm[pipIdx];
   const dip = lm[dipIdx];
@@ -59,15 +71,15 @@ function fingerFeatures(lm, mcpIdx, pipIdx, dipIdx, tipIdx, palmUp, palmScale) {
   const totalLen = norm(v1) + norm(v2) + norm(v3);
   const chord = dist(mcp, tip);
 
-  const straightness = totalLen > 1e-6 ? chord / totalLen : 0; // ~1.0 straight, ~0.72 C-curve, ~0.38 curled
-  const mcpBend = angleDeg(palmUp, v1); // 0° straight up, ~45° C-curve, ~90° fist
-  const pipBend = angleDeg(v1, v2);     // 0° straight, ~45° C-curve, ~98° fist
-  const dipBend = angleDeg(v2, v3);     // 0° straight, ~35° C-curve, ~68° fist
-  const totalBend = mcpBend + pipBend + dipBend; // ~5° straight, ~125° C-curve, ~255° tight fist
+  const straightness = totalLen > 1e-6 ? chord / totalLen : 0;
+  const mcpBend = angleDeg(palmUp, v1);
+  const pipBend = angleDeg(v1, v2);
+  const dipBend = angleDeg(v2, v3);
+  const totalBend = mcpBend + pipBend + dipBend;
 
-  // Normalized curl score in [0, 1]: 0 = fully straight, ~0.5 = C-curve, 1.0 = tightly curled into palm
   const curl = Math.max(0, Math.min(1, totalBend / 245));
-  const tipHeight = dot(sub(tip, mcp), palmUp) / palmScale; // ~0.9 straight up, ~0.2..0.4 curved, <0.1 curled
+  const tipHeight = dot(sub(tip, mcp), palmUp) / palmScale;
+  const tipForward = dot(sub(tip, mcp), palmNormal) / palmScale;
 
   return {
     straightness,
@@ -77,14 +89,12 @@ function fingerFeatures(lm, mcpIdx, pipIdx, dipIdx, tipIdx, palmUp, palmScale) {
     totalBend,
     curl,
     tipHeight,
+    tipForward,
   };
 }
 
-export function extractHandFeatures(landmarks) {
-  if (!Array.isArray(landmarks) || landmarks.length !== 21) {
-    throw new Error(`Expected 21 hand landmarks, got ${landmarks?.length ?? 'invalid'}`);
-  }
-  const lm = landmarks.map((p) => (Array.isArray(p) ? [Number(p[0]), Number(p[1]), Number(p[2] ?? 0)] : [Number(p.x), Number(p.y), Number(p.z ?? 0)]));
+export function extractHandFeatures(landmarks, options = {}) {
+  const lm = normalizeLandmarks(landmarks);
 
   const wrist = lm[0];
   const indexMcp = lm[5];
@@ -93,7 +103,7 @@ export function extractHandFeatures(landmarks) {
 
   const palmScale = Math.max(dist(wrist, middleMcp), 1e-4);
   const palmUp = normalize(sub(middleMcp, wrist));
-  const radialRaw = sub(indexMcp, pinkyMcp); // pinky -> index points radially toward thumb
+  const radialRaw = sub(indexMcp, pinkyMcp);
   let palmNormal = normalize(cross(palmUp, radialRaw));
   if (norm(palmNormal) < 1e-6) {
     palmNormal = [0, -1, 0];
@@ -101,10 +111,10 @@ export function extractHandFeatures(landmarks) {
   const palmRadial = normalize(cross(palmNormal, palmUp));
   const palmCenter = scale(add(add(wrist, indexMcp), add(middleMcp, pinkyMcp)), 0.25);
 
-  const index = fingerFeatures(lm, 5, 6, 7, 8, palmUp, palmScale);
-  const middle = fingerFeatures(lm, 9, 10, 11, 12, palmUp, palmScale);
-  const ring = fingerFeatures(lm, 13, 14, 15, 16, palmUp, palmScale);
-  const pinky = fingerFeatures(lm, 17, 18, 19, 20, palmUp, palmScale);
+  const index = fingerFeatures(lm, 5, 6, 7, 8, palmUp, palmNormal, palmScale);
+  const middle = fingerFeatures(lm, 9, 10, 11, 12, palmUp, palmNormal, palmScale);
+  const ring = fingerFeatures(lm, 13, 14, 15, 16, palmUp, palmNormal, palmScale);
+  const pinky = fingerFeatures(lm, 17, 18, 19, 20, palmUp, palmNormal, palmScale);
 
   // Thumb geometry (1: CMC, 2: MCP, 3: IP, 4: TIP)
   const tCmc = lm[1], tMcp = lm[2], tIp = lm[3], tTip = lm[4];
@@ -115,20 +125,65 @@ export function extractHandFeatures(landmarks) {
   const thumbStraight = tTotalLen > 1e-6 ? dist(tCmc, tTip) / tTotalLen : 0;
   const thumbDir = normalize(sub(tTip, tCmc));
 
-  // Projections of thumb direction in palm frame
-  const thumbRadialOut = dot(thumbDir, palmRadial);  // +1 = sticking straight out radially (L, Y); <0 = tucked across palm (B, S)
-  const thumbUpAlign = dot(thumbDir, palmUp);        // +1 = pointing straight up alongside index (A); ~0 = sticking sideways (L)
-  const thumbForward = dot(thumbDir, palmNormal);    // +1 = pointing out front of palm (C)
+  const thumbRadialOut = dot(thumbDir, palmRadial);
+  const thumbUpAlign = dot(thumbDir, palmUp);
+  const thumbForward = dot(thumbDir, palmNormal);
 
-  // Key tip-to-landmark distances normalized by palmScale
-  const thumbTipAcross = dot(sub(tTip, indexMcp), scale(palmRadial, -1)) / palmScale; // >0.15 = crossed in front of palm (B, S); < -0.25 = out radially (L, Y)
+  const thumbTipAcross = dot(sub(tTip, indexMcp), scale(palmRadial, -1)) / palmScale;
   const thumbToIndexTip = dist(tTip, lm[8]) / palmScale;
   const thumbToMiddleTip = dist(tTip, lm[12]) / palmScale;
+  const thumbToRingTip = dist(tTip, lm[16]) / palmScale;
+  const thumbToPinkyTip = dist(tTip, lm[20]) / palmScale;
   const thumbToIndexPip = dist(tTip, lm[6]) / palmScale;
   const thumbToPalmCenter = dist(tTip, palmCenter) / palmScale;
-  const indexMiddleGap = dist(lm[8], lm[12]) / palmScale;
-  const pinkyThumbSpan = dist(tTip, lm[20]) / palmScale;
+  const thumbTipHeight = dot(sub(tTip, wrist), palmUp) / palmScale;
+  const thumbTipForward = dot(sub(tTip, indexMcp), palmNormal) / palmScale;
   const thumbAngleFromIndex = angleDeg(sub(tTip, tCmc), sub(lm[8], lm[5]));
+
+  const indexMiddleGap = dist(lm[8], lm[12]) / palmScale;
+  const middleRingGap = dist(lm[12], lm[16]) / palmScale;
+  const ringPinkyGap = dist(lm[16], lm[20]) / palmScale;
+  const pinkyThumbSpan = dist(tTip, lm[20]) / palmScale;
+  const indexCrossMiddle = dot(sub(lm[8], lm[12]), palmRadial) / palmScale;
+
+  // World-space orientation (optional: defaults to canonical upright when omitted)
+  let world = {
+    hasWorld: false,
+    upZ: 1,
+    sidePoint: 0,
+    horiz: 0,
+    downZ: -1,
+    idxZ: 1,
+    wristTiltDeg: 0,
+    rollSign: 0,
+  };
+
+  if (options?.worldLandmarks) {
+    const w = normalizeLandmarks(options.worldLandmarks);
+    const wUpVec = normalize(sub(w[9], w[0]));
+    const wRadVec = normalize(sub(w[5], w[17]));
+    const wIdxVec = normalize(sub(w[8], w[5]));
+    const zUp = options.worldAxis === 'blender-z-up';
+    const upAxis = zUp ? [0, 0, 1] : [0, 1, 0];
+    const sideAxis = [-1, 0, 0];
+    const upVal = dot(wUpVec, upAxis);
+    const sideVal = dot(wUpVec, sideAxis);
+    const idxZVal = dot(wIdxVec, upAxis);
+    const radUpVal = dot(wRadVec, upAxis);
+    world = {
+      hasWorld: true,
+      upZ: upVal,
+      sidePoint: sideVal,
+      horiz: 1 - Math.abs(upVal),
+      downZ: -upVal,
+      idxZ: idxZVal,
+      wristTiltDeg: Math.acos(Math.max(-1, Math.min(1, upVal))) * RAD2DEG,
+      rollSign: radUpVal,
+    };
+  }
+
+  const hasMotionInfo = options && options.motionPath !== undefined;
+  const hasPath = hasMotionInfo && Array.isArray(options.motionPath) && options.motionPath.length >= 3 ? 1 : 0;
 
   return {
     palmScale,
@@ -144,20 +199,31 @@ export function extractHandFeatures(landmarks) {
       tipAcross: thumbTipAcross,
       toIndexTip: thumbToIndexTip,
       toMiddleTip: thumbToMiddleTip,
+      toRingTip: thumbToRingTip,
+      toPinkyTip: thumbToPinkyTip,
       toIndexPip: thumbToIndexPip,
       toPalmCenter: thumbToPalmCenter,
+      tipHeight: thumbTipHeight,
+      tipForward: thumbTipForward,
       angleFromIndex: thumbAngleFromIndex,
     },
     spread: {
       indexMiddleGap,
+      middleRingGap,
+      ringPinkyGap,
       pinkyThumbSpan,
+      indexCrossMiddle,
+    },
+    world,
+    motion: {
+      hasMotionInfo,
+      hasPath,
     },
   };
 }
 
-// Each letter template specifies target values [mean, sigma, weight] over anatomical features.
-// Templates cover our 5 sample letters (A, B, C, L, Y) plus key ASL confuser letters
-// (S, E, O, D, I, V, W, F, U, 5) so near-confuser poses cannot masquerade as the target letter!
+// Each template specifies target [getter, mean, sigma, weight] over anatomical features.
+// Covers all 36 ASL fingerspelling poses (A-Z, 0-9).
 const TEMPLATES = {
   A: [
     [(f) => f.index.curl, 0.96, 0.14, 1.4],
@@ -165,43 +231,109 @@ const TEMPLATES = {
     [(f) => f.ring.curl, 0.96, 0.14, 1.3],
     [(f) => f.pinky.curl, 0.95, 0.14, 1.4],
     [(f) => f.thumb.straight, 0.95, 0.12, 1.0],
-    [(f) => f.thumb.upAlign, 0.86, 0.18, 1.5],     // Thumb stands upright along radial side of index
-    [(f) => f.thumb.tipAcross, -0.22, 0.22, 1.5],  // Thumb stays beside index (NOT crossed over fingers like S!)
-    [(f) => f.thumb.radialOut, 0.28, 0.24, 1.0],   // Not sticking wide out like L/Y
-  ],
-  S: [
-    [(f) => f.index.curl, 0.98, 0.14, 1.3],
-    [(f) => f.middle.curl, 0.98, 0.14, 1.3],
-    [(f) => f.ring.curl, 0.98, 0.14, 1.2],
-    [(f) => f.pinky.curl, 0.96, 0.14, 1.2],
-    [(f) => f.thumb.tipAcross, 0.35, 0.22, 1.8],   // Thumb wraps across the front of the curled fingers
-    [(f) => f.thumb.upAlign, 0.25, 0.25, 1.2],
+    [(f) => f.thumb.upAlign, 0.90, 0.18, 1.6],
+    [(f) => f.thumb.tipAcross, -0.18, 0.22, 1.6],
+    [(f) => f.thumb.radialOut, 0.12, 0.24, 1.1],
   ],
   B: [
     [(f) => f.index.curl, 0.04, 0.12, 1.5],
     [(f) => f.middle.curl, 0.04, 0.12, 1.5],
     [(f) => f.ring.curl, 0.04, 0.12, 1.5],
     [(f) => f.pinky.curl, 0.05, 0.12, 1.5],
-    [(f) => f.spread.indexMiddleGap, 0.24, 0.16, 1.0], // Fingers held cleanly together
-    [(f) => f.thumb.tipAcross, 0.22, 0.24, 1.6],       // Thumb folded cleanly across palm
-    [(f) => f.thumb.radialOut, -0.35, 0.30, 1.3],
+    [(f) => f.spread.indexMiddleGap, 0.25, 0.10, 1.5],
+    [(f) => f.spread.ringPinkyGap, 0.25, 0.10, 1.5],
+    [(f) => f.thumb.tipAcross, 0.45, 0.24, 1.5],
+    [(f) => f.thumb.radialOut, -0.80, 0.28, 1.3],
   ],
   C: [
-    [(f) => f.index.curl, 0.50, 0.14, 1.5],
-    [(f) => f.middle.curl, 0.50, 0.14, 1.5],
-    [(f) => f.ring.curl, 0.51, 0.14, 1.4],
-    [(f) => f.pinky.curl, 0.50, 0.14, 1.4],
+    [(f) => f.index.curl, 0.50, 0.12, 1.5],
+    [(f) => f.middle.curl, 0.50, 0.12, 1.5],
+    [(f) => f.ring.curl, 0.50, 0.12, 1.4],
+    [(f) => f.pinky.curl, 0.49, 0.12, 1.4],
     [(f) => f.index.straightness, 0.74, 0.14, 1.2],
-    [(f) => f.thumb.forward, 0.50, 0.28, 1.2],
-    [(f) => f.thumb.toIndexTip, 0.72, 0.26, 1.5],      // Distinct open C aperture (wider than O)
-    [(f) => f.thumb.straight, 0.85, 0.16, 0.8],
+    [(f) => f.thumb.forward, 0.58, 0.26, 1.2],
+    [(f) => f.thumb.toIndexTip, 0.65, 0.22, 1.7],
+    [(f) => f.thumb.straight, 0.90, 0.16, 0.8],
   ],
-  O: [
-    [(f) => f.index.curl, 0.68, 0.14, 1.3],
-    [(f) => f.middle.curl, 0.68, 0.14, 1.3],
-    [(f) => f.ring.curl, 0.68, 0.14, 1.2],
-    [(f) => f.pinky.curl, 0.68, 0.14, 1.2],
-    [(f) => f.thumb.toIndexTip, 0.18, 0.18, 2.0],      // Thumb & fingertips meet to close the O
+  D: [
+    [(f) => f.index.curl, 0.04, 0.12, 1.6],
+    [(f) => f.middle.curl, 0.73, 0.15, 1.6],
+    [(f) => f.ring.curl, 0.96, 0.14, 1.4],
+    [(f) => f.pinky.curl, 0.96, 0.14, 1.4],
+    [(f) => f.thumb.toMiddleTip, 0.18, 0.16, 2.0],
+    [(f) => f.world.upZ, 0.98, 0.20, 1.2],
+    [(f) => f.motion.hasPath, 0, 0.25, 1.2],
+  ],
+  E: [
+    [(f) => f.index.curl, 0.90, 0.10, 1.5],
+    [(f) => f.middle.curl, 0.91, 0.10, 1.5],
+    [(f) => f.ring.curl, 0.91, 0.10, 1.4],
+    [(f) => f.pinky.curl, 0.90, 0.10, 1.4],
+    [(f) => f.index.mcpBend, 44, 14, 1.8],
+    [(f) => f.index.pipBend, 106, 10, 1.2],
+    [(f) => f.thumb.tipAcross, 0.55, 0.22, 1.4],
+    [(f) => f.thumb.upAlign, -0.08, 0.20, 1.3],
+  ],
+  F: [
+    [(f) => f.index.curl, 0.68, 0.14, 1.5],
+    [(f) => f.middle.curl, 0.04, 0.12, 1.5],
+    [(f) => f.ring.curl, 0.07, 0.12, 1.5],
+    [(f) => f.pinky.curl, 0.12, 0.14, 1.5],
+    [(f) => f.thumb.toIndexTip, 0.18, 0.16, 1.9],
+    [(f) => f.spread.middleRingGap, 0.42, 0.10, 1.7],
+    [(f) => f.spread.ringPinkyGap, 0.46, 0.08, 1.8],
+    [(f) => f.world.wristTiltDeg, 6, 6, 1.5],
+    [(f) => f.world.rollSign, 0.08, 0.10, 1.6],
+  ],
+  G: [
+    [(f) => f.index.curl, 0.05, 0.12, 1.6],
+    [(f) => f.middle.curl, 0.96, 0.14, 1.5],
+    [(f) => f.ring.curl, 0.96, 0.14, 1.4],
+    [(f) => f.pinky.curl, 0.96, 0.14, 1.4],
+    [(f) => f.thumb.upAlign, 0.80, 0.20, 1.4],
+    [(f) => f.thumb.tipAcross, -0.18, 0.22, 1.3],
+    [(f) => f.world.sidePoint, 0.85, 0.22, 2.2],
+    [(f) => f.world.upZ, 0.30, 0.24, 1.8],
+    [(f) => f.world.idxZ, 0.30, 0.25, 1.6],
+  ],
+  H: [
+    [(f) => f.index.curl, 0.04, 0.12, 1.6],
+    [(f) => f.middle.curl, 0.04, 0.12, 1.6],
+    [(f) => f.ring.curl, 0.96, 0.14, 1.5],
+    [(f) => f.pinky.curl, 0.96, 0.14, 1.5],
+    [(f) => f.spread.indexMiddleGap, 0.26, 0.14, 1.2],
+    [(f) => f.world.sidePoint, 0.85, 0.22, 2.2],
+    [(f) => f.world.upZ, 0.30, 0.24, 1.8],
+  ],
+  I: [
+    [(f) => f.index.curl, 0.96, 0.14, 1.5],
+    [(f) => f.middle.curl, 0.96, 0.14, 1.5],
+    [(f) => f.ring.curl, 0.96, 0.14, 1.5],
+    [(f) => f.pinky.curl, 0.07, 0.14, 1.7],
+    [(f) => f.thumb.tipAcross, 0.55, 0.25, 1.5],
+    [(f) => f.thumb.radialOut, -0.80, 0.30, 1.4],
+    [(f) => f.world.wristTiltDeg, 6, 10, 1.5],
+    [(f) => f.motion.hasPath, 0, 0.22, 1.8],
+  ],
+  J: [
+    [(f) => f.index.curl, 0.96, 0.14, 1.5],
+    [(f) => f.middle.curl, 0.96, 0.14, 1.5],
+    [(f) => f.ring.curl, 0.96, 0.14, 1.5],
+    [(f) => f.pinky.curl, 0.07, 0.14, 1.7],
+    [(f) => f.thumb.tipAcross, 0.55, 0.25, 1.4],
+    [(f) => f.world.wristTiltDeg, 30, 12, 1.6],
+    [(f) => f.motion.hasPath, 1, 0.22, 2.2],
+  ],
+  K: [
+    [(f) => f.index.curl, 0.04, 0.12, 1.6],
+    [(f) => f.middle.curl, 0.21, 0.10, 1.6],
+    [(f) => f.middle.tipForward, 0.70, 0.16, 1.8],
+    [(f) => f.middle.pipBend, 5, 10, 1.5],
+    [(f) => f.ring.curl, 0.96, 0.14, 1.5],
+    [(f) => f.pinky.curl, 0.96, 0.14, 1.5],
+    [(f) => f.thumb.upAlign, 0.72, 0.20, 1.4],
+    [(f) => f.world.upZ, 0.98, 0.22, 2.0],
+    [(f) => f.world.idxZ, 0.95, 0.25, 1.6],
   ],
   L: [
     [(f) => f.index.curl, 0.04, 0.12, 1.7],
@@ -209,62 +341,232 @@ const TEMPLATES = {
     [(f) => f.ring.curl, 0.96, 0.14, 1.5],
     [(f) => f.pinky.curl, 0.95, 0.14, 1.6],
     [(f) => f.thumb.straight, 0.96, 0.10, 1.2],
-    [(f) => f.thumb.radialOut, 0.88, 0.18, 1.7],       // Thumb extended strongly outward radially
-    [(f) => f.thumb.angleFromIndex, 78, 22, 1.4],      // ~70-90 deg L angle between thumb & index
-    [(f) => f.thumb.tipAcross, -0.75, 0.25, 1.2],
+    [(f) => f.thumb.radialOut, 0.80, 0.18, 1.7],
+    [(f) => f.thumb.angleFromIndex, 72, 22, 1.4],
+    [(f) => f.thumb.tipAcross, -0.78, 0.25, 1.2],
   ],
-  D: [
+  M: [
+    [(f) => f.index.curl, 0.70, 0.12, 1.6],
+    [(f) => f.middle.curl, 0.72, 0.12, 1.6],
+    [(f) => f.ring.curl, 0.74, 0.12, 1.8],
+    [(f) => f.pinky.curl, 0.98, 0.12, 1.6],
+    [(f) => f.index.mcpBend, 74, 12, 1.3],
+    [(f) => f.thumb.tipAcross, 0.56, 0.22, 1.2],
+  ],
+  N: [
+    [(f) => f.index.curl, 0.70, 0.12, 1.6],
+    [(f) => f.middle.curl, 0.72, 0.12, 1.8],
+    [(f) => f.ring.curl, 0.98, 0.12, 1.8],
+    [(f) => f.pinky.curl, 0.98, 0.12, 1.6],
+    [(f) => f.index.mcpBend, 72, 12, 1.3],
+    [(f) => f.thumb.tipAcross, 0.60, 0.22, 1.2],
+  ],
+  O: [
+    [(f) => f.index.curl, 0.65, 0.12, 1.4],
+    [(f) => f.middle.curl, 0.70, 0.12, 1.4],
+    [(f) => f.ring.curl, 0.71, 0.12, 1.3],
+    [(f) => f.pinky.curl, 0.68, 0.12, 1.3],
+    [(f) => f.index.pipBend, 60, 8, 1.6],
+    [(f) => f.thumb.toIndexTip, 0.17, 0.16, 1.9],
+    [(f) => f.world.rollSign, 0.01, 0.10, 1.8],
+    [(f) => f.world.sidePoint, 0.18, 0.10, 1.6],
+  ],
+  P: [
     [(f) => f.index.curl, 0.04, 0.12, 1.5],
-    [(f) => f.middle.curl, 0.72, 0.16, 1.3],
-    [(f) => f.ring.curl, 0.78, 0.16, 1.2],
-    [(f) => f.pinky.curl, 0.82, 0.16, 1.2],
-    [(f) => f.thumb.toMiddleTip, 0.22, 0.20, 1.8],     // Thumb touches middle tip (closed loop)
-    [(f) => f.thumb.radialOut, 0.05, 0.25, 1.2],
+    [(f) => f.middle.curl, 0.24, 0.12, 1.5],
+    [(f) => f.middle.pipBend, 5, 10, 1.4],
+    [(f) => f.ring.curl, 0.96, 0.14, 1.5],
+    [(f) => f.pinky.curl, 0.96, 0.14, 1.5],
+    [(f) => f.world.upZ, -0.15, 0.24, 2.2],
+    [(f) => f.world.idxZ, -0.58, 0.25, 2.0],
+  ],
+  Q: [
+    [(f) => f.index.curl, 0.06, 0.12, 1.5],
+    [(f) => f.middle.curl, 0.96, 0.14, 1.5],
+    [(f) => f.ring.curl, 0.96, 0.14, 1.4],
+    [(f) => f.pinky.curl, 0.96, 0.14, 1.4],
+    [(f) => f.thumb.upAlign, 0.80, 0.20, 1.3],
+    [(f) => f.world.upZ, -0.15, 0.24, 2.2],
+    [(f) => f.world.idxZ, -0.60, 0.25, 2.0],
+  ],
+  R: [
+    [(f) => f.index.curl, 0.09, 0.12, 1.5],
+    [(f) => f.middle.curl, 0.16, 0.10, 1.5],
+    [(f) => f.ring.curl, 0.96, 0.14, 1.5],
+    [(f) => f.pinky.curl, 0.96, 0.14, 1.5],
+    [(f) => f.spread.indexCrossMiddle, -0.19, 0.18, 2.4],
+    [(f) => f.spread.indexMiddleGap, 0.57, 0.18, 1.3],
+    [(f) => f.middle.mcpBend, 25, 10, 1.4],
+  ],
+  S: [
+    [(f) => f.index.curl, 0.98, 0.10, 1.4],
+    [(f) => f.middle.curl, 0.98, 0.10, 1.4],
+    [(f) => f.ring.curl, 0.98, 0.10, 1.3],
+    [(f) => f.pinky.curl, 0.98, 0.10, 1.3],
+    [(f) => f.index.mcpBend, 86, 12, 1.6],
+    [(f) => f.thumb.tipAcross, 0.50, 0.22, 1.8],
+    [(f) => f.thumb.upAlign, 0.05, 0.22, 1.4],
+  ],
+  T: [
+    [(f) => f.index.curl, 0.69, 0.12, 1.6],
+    [(f) => f.middle.curl, 0.98, 0.12, 1.7],
+    [(f) => f.ring.curl, 0.98, 0.12, 1.6],
+    [(f) => f.pinky.curl, 0.98, 0.12, 1.5],
+    [(f) => f.thumb.upAlign, 0.85, 0.18, 1.6],
+    [(f) => f.thumb.tipAcross, 0.14, 0.20, 1.4],
+  ],
+  U: [
+    [(f) => f.index.curl, 0.05, 0.12, 1.6],
+    [(f) => f.middle.curl, 0.04, 0.12, 1.6],
+    [(f) => f.ring.curl, 0.96, 0.14, 1.5],
+    [(f) => f.pinky.curl, 0.96, 0.14, 1.5],
+    [(f) => f.spread.indexMiddleGap, 0.23, 0.10, 2.0],
+    [(f) => f.spread.indexCrossMiddle, 0.22, 0.10, 1.5],
+    [(f) => f.world.upZ, 0.98, 0.20, 1.8],
+  ],
+  V: [
+    [(f) => f.index.curl, 0.08, 0.12, 1.5],
+    [(f) => f.middle.curl, 0.08, 0.12, 1.5],
+    [(f) => f.middle.tipForward, 0.03, 0.14, 1.8],
+    [(f) => f.ring.curl, 0.96, 0.14, 1.5],
+    [(f) => f.pinky.curl, 0.96, 0.14, 1.5],
+    [(f) => f.spread.indexMiddleGap, 0.95, 0.18, 1.8],
+    [(f) => f.spread.indexCrossMiddle, 0.95, 0.20, 1.8],
+    [(f) => f.thumb.tipAcross, 0.60, 0.14, 1.6],
+    [(f) => f.world.wristTiltDeg, 6, 8, 1.8],
+    [(f) => f.world.rollSign, 0.08, 0.10, 1.6],
+  ],
+  W: [
+    [(f) => f.index.curl, 0.04, 0.12, 1.5],
+    [(f) => f.middle.curl, 0.04, 0.12, 1.5],
+    [(f) => f.ring.curl, 0.08, 0.12, 1.6],
+    [(f) => f.pinky.curl, 0.98, 0.08, 1.9],
+    [(f) => f.pinky.pipBend, 96, 8, 1.8],
+    [(f) => f.thumb.toPinkyTip, 0.28, 0.10, 1.4],
+    [(f) => f.world.rollSign, 0.08, 0.10, 1.7],
+    [(f) => f.world.sidePoint, 0.10, 0.10, 1.5],
+  ],
+  X: [
+    [(f) => f.index.curl, 0.78, 0.10, 1.8],
+    [(f) => f.index.mcpBend, 36, 12, 1.7],
+    [(f) => f.index.pipBend, 90, 12, 1.6],
+    [(f) => f.middle.curl, 0.98, 0.12, 1.5],
+    [(f) => f.ring.curl, 0.98, 0.12, 1.5],
+    [(f) => f.pinky.curl, 0.98, 0.12, 1.5],
   ],
   Y: [
     [(f) => f.index.curl, 0.96, 0.14, 1.6],
     [(f) => f.middle.curl, 0.96, 0.14, 1.6],
     [(f) => f.ring.curl, 0.96, 0.14, 1.6],
-    [(f) => f.pinky.curl, 0.06, 0.14, 1.8],            // Pinky cleanly extended
+    [(f) => f.pinky.curl, 0.10, 0.14, 1.8],
     [(f) => f.thumb.straight, 0.95, 0.10, 1.2],
-    [(f) => f.thumb.radialOut, 0.86, 0.18, 1.7],       // Thumb strongly extended radially
-    [(f) => f.spread.pinkyThumbSpan, 1.85, 0.40, 1.2], // Wide thumb-to-pinky span
+    [(f) => f.thumb.radialOut, 0.72, 0.18, 1.7],
+    [(f) => f.spread.pinkyThumbSpan, 1.90, 0.40, 1.2],
   ],
-  I: [
-    [(f) => f.index.curl, 0.96, 0.14, 1.4],
-    [(f) => f.middle.curl, 0.96, 0.14, 1.4],
-    [(f) => f.ring.curl, 0.96, 0.14, 1.4],
-    [(f) => f.pinky.curl, 0.06, 0.14, 1.6],
-    [(f) => f.thumb.tipAcross, 0.28, 0.24, 1.7],       // Thumb folded across palm (distinguishes I from Y!)
-    [(f) => f.thumb.radialOut, -0.10, 0.25, 1.4],
+  Z: [
+    [(f) => f.index.curl, 0.04, 0.12, 1.6],
+    [(f) => f.middle.curl, 0.96, 0.14, 1.5],
+    [(f) => f.ring.curl, 0.96, 0.14, 1.5],
+    [(f) => f.pinky.curl, 0.96, 0.14, 1.5],
+    [(f) => f.thumb.tipAcross, 0.56, 0.22, 1.4],
+    [(f) => f.world.wristTiltDeg, 32, 12, 1.6],
+    [(f) => f.motion.hasPath, 1, 0.22, 2.2],
   ],
-  V: [
-    [(f) => f.index.curl, 0.05, 0.12, 1.5],
-    [(f) => f.middle.curl, 0.05, 0.12, 1.5],
-    [(f) => f.ring.curl, 0.95, 0.14, 1.5],
-    [(f) => f.pinky.curl, 0.95, 0.14, 1.5],
-    [(f) => f.spread.indexMiddleGap, 0.58, 0.20, 1.4],
+  '0': [
+    [(f) => f.index.curl, 0.60, 0.12, 1.4],
+    [(f) => f.middle.curl, 0.67, 0.12, 1.4],
+    [(f) => f.ring.curl, 0.67, 0.12, 1.3],
+    [(f) => f.pinky.curl, 0.65, 0.12, 1.3],
+    [(f) => f.index.pipBend, 48, 8, 1.6],
+    [(f) => f.thumb.toIndexTip, 0.16, 0.16, 1.9],
+    [(f) => f.world.rollSign, 0.25, 0.10, 1.8],
+    [(f) => f.world.sidePoint, 0.01, 0.10, 1.6],
   ],
-  W: [
-    [(f) => f.index.curl, 0.05, 0.12, 1.5],
-    [(f) => f.middle.curl, 0.05, 0.12, 1.5],
-    [(f) => f.ring.curl, 0.05, 0.12, 1.5],
-    [(f) => f.pinky.curl, 0.95, 0.14, 1.6],
+  '1': [
+    [(f) => f.index.curl, 0.04, 0.12, 1.7],
+    [(f) => f.middle.curl, 0.96, 0.14, 1.6],
+    [(f) => f.ring.curl, 0.96, 0.14, 1.5],
+    [(f) => f.pinky.curl, 0.96, 0.14, 1.5],
+    [(f) => f.thumb.tipAcross, 0.56, 0.22, 1.7],
+    [(f) => f.thumb.toMiddleTip, 0.52, 0.20, 1.4],
+    [(f) => f.world.upZ, 0.98, 0.18, 1.6],
+    [(f) => f.world.wristTiltDeg, 6, 10, 1.5],
+    [(f) => f.motion.hasPath, 0, 0.22, 1.8],
   ],
-  F: [
-    [(f) => f.index.curl, 0.65, 0.16, 1.4],
-    [(f) => f.middle.curl, 0.06, 0.14, 1.5],
-    [(f) => f.ring.curl, 0.06, 0.14, 1.5],
-    [(f) => f.pinky.curl, 0.08, 0.14, 1.5],
-    [(f) => f.thumb.toIndexTip, 0.20, 0.20, 1.8],
+  '2': [
+    [(f) => f.index.curl, 0.07, 0.12, 1.5],
+    [(f) => f.middle.curl, 0.10, 0.12, 1.5],
+    [(f) => f.middle.tipForward, 0.03, 0.14, 1.8],
+    [(f) => f.ring.curl, 0.96, 0.14, 1.5],
+    [(f) => f.pinky.curl, 0.96, 0.14, 1.5],
+    [(f) => f.spread.indexMiddleGap, 0.83, 0.18, 1.7],
+    [(f) => f.spread.indexCrossMiddle, 0.83, 0.20, 1.8],
+    [(f) => f.thumb.tipAcross, 0.41, 0.14, 1.6],
+    [(f) => f.world.wristTiltDeg, 23, 8, 1.8],
+    [(f) => f.world.rollSign, -0.20, 0.10, 1.7],
+  ],
+  '3': [
+    [(f) => f.index.curl, 0.04, 0.12, 1.6],
+    [(f) => f.middle.curl, 0.08, 0.12, 1.6],
+    [(f) => f.ring.curl, 0.96, 0.14, 1.5],
+    [(f) => f.pinky.curl, 0.96, 0.14, 1.5],
+    [(f) => f.thumb.radialOut, 0.62, 0.20, 2.0],
+    [(f) => f.thumb.tipAcross, -0.65, 0.22, 1.6],
+    [(f) => f.spread.indexMiddleGap, 0.58, 0.18, 1.4],
+  ],
+  '4': [
+    [(f) => f.index.curl, 0.06, 0.12, 1.4],
+    [(f) => f.middle.curl, 0.04, 0.12, 1.4],
+    [(f) => f.ring.curl, 0.08, 0.12, 1.4],
+    [(f) => f.pinky.curl, 0.14, 0.12, 1.4],
+    [(f) => f.spread.indexMiddleGap, 0.46, 0.10, 1.6],
+    [(f) => f.spread.ringPinkyGap, 0.50, 0.10, 1.6],
+    [(f) => f.thumb.tipAcross, 0.36, 0.22, 1.6],
+    [(f) => f.thumb.radialOut, -0.82, 0.24, 1.7],
   ],
   '5': [
-    [(f) => f.index.curl, 0.05, 0.12, 1.3],
-    [(f) => f.middle.curl, 0.05, 0.12, 1.3],
-    [(f) => f.ring.curl, 0.05, 0.12, 1.3],
-    [(f) => f.pinky.curl, 0.06, 0.12, 1.3],
-    [(f) => f.thumb.radialOut, 0.78, 0.22, 1.6],
-    [(f) => f.spread.indexMiddleGap, 0.48, 0.18, 1.2],
+    [(f) => f.index.curl, 0.05, 0.12, 1.4],
+    [(f) => f.middle.curl, 0.04, 0.12, 1.4],
+    [(f) => f.ring.curl, 0.06, 0.12, 1.4],
+    [(f) => f.pinky.curl, 0.12, 0.12, 1.4],
+    [(f) => f.thumb.radialOut, 0.62, 0.22, 2.0],
+    [(f) => f.thumb.tipAcross, -0.62, 0.22, 1.6],
+    [(f) => f.spread.indexMiddleGap, 0.44, 0.16, 1.3],
+  ],
+  '6': [
+    [(f) => f.index.curl, 0.04, 0.12, 1.5],
+    [(f) => f.middle.curl, 0.04, 0.12, 1.5],
+    [(f) => f.ring.curl, 0.09, 0.12, 1.5],
+    [(f) => f.pinky.curl, 0.84, 0.08, 1.9],
+    [(f) => f.pinky.pipBend, 82, 8, 1.8],
+    [(f) => f.thumb.toPinkyTip, 0.17, 0.10, 1.8],
+    [(f) => f.world.rollSign, 0.32, 0.10, 1.7],
+    [(f) => f.world.sidePoint, -0.05, 0.10, 1.5],
+  ],
+  '7': [
+    [(f) => f.index.curl, 0.04, 0.12, 1.5],
+    [(f) => f.middle.curl, 0.04, 0.12, 1.5],
+    [(f) => f.ring.curl, 0.76, 0.14, 1.8],
+    [(f) => f.pinky.curl, 0.12, 0.12, 1.6],
+    [(f) => f.thumb.toRingTip, 0.18, 0.16, 2.0],
+  ],
+  '8': [
+    [(f) => f.index.curl, 0.05, 0.12, 1.5],
+    [(f) => f.middle.curl, 0.75, 0.14, 1.8],
+    [(f) => f.ring.curl, 0.08, 0.12, 1.6],
+    [(f) => f.pinky.curl, 0.13, 0.12, 1.6],
+    [(f) => f.thumb.toMiddleTip, 0.20, 0.16, 2.0],
+  ],
+  '9': [
+    [(f) => f.index.curl, 0.68, 0.14, 1.5],
+    [(f) => f.middle.curl, 0.04, 0.12, 1.5],
+    [(f) => f.ring.curl, 0.04, 0.12, 1.5],
+    [(f) => f.pinky.curl, 0.06, 0.12, 1.5],
+    [(f) => f.thumb.toIndexTip, 0.17, 0.16, 1.8],
+    [(f) => f.spread.middleRingGap, 0.24, 0.08, 1.8],
+    [(f) => f.spread.ringPinkyGap, 0.34, 0.08, 1.8],
+    [(f) => f.world.wristTiltDeg, 11, 6, 1.5],
+    [(f) => f.world.rollSign, 0.32, 0.10, 1.6],
   ],
 };
 
@@ -278,13 +580,12 @@ function scoreTemplate(features, rules) {
     totalWeight += weight;
   }
   const mse = weightedSqErr / Math.max(totalWeight, 1e-6);
-  // Absolute geometric fit in (0, 1]: 1.0 = exact match, ~0.85 within 0.5 sigma, <0.25 if >1.7 sigma off
   const fit = Math.exp(-0.5 * mse);
   return { mse, fit };
 }
 
-export function classifyLandmarks(landmarks) {
-  const features = extractHandFeatures(landmarks);
+export function classifyLandmarks(landmarks, options = {}) {
+  const features = extractHandFeatures(landmarks, options);
   const raw = {};
   const fits = {};
 
@@ -294,8 +595,7 @@ export function classifyLandmarks(landmarks) {
     fits[letter] = fit;
   }
 
-  // Softmax posterior over templates (temperature calibrated to separate near-confusers cleanly)
-  const temp = 0.65;
+  const temp = 0.55;
   const maxLog = Math.max(...Object.values(raw).map((mse) => -mse / temp));
   let denom = 0;
   const exps = {};
@@ -305,8 +605,6 @@ export function classifyLandmarks(landmarks) {
     denom += e;
   }
 
-  // Combined confidence = posterior * geometric_fit^0.35 so an out-of-distribution garbage pose
-  // cannot get high confidence just by being the least-bad template!
   const scores = {};
   for (const letter of Object.keys(TEMPLATES)) {
     const posterior = exps[letter] / denom;

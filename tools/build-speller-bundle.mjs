@@ -318,7 +318,16 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
     const speedVal = document.getElementById('speed-val');
     const statsBox = document.getElementById('stats-box');
 
-    const availableLetters = Object.keys(data.letters).sort();
+    const availableLetters = Object.keys(data.letters).sort((a, b) => {
+      const ad = /^[0-9]$/.test(a) ? 1 : 0;
+      const bd = /^[0-9]$/.test(b) ? 1 : 0;
+      return ad - bd || a.localeCompare(b);
+    });
+    const availLettersText = document.getElementById('avail-letters-text');
+    const bannerSlots = document.getElementById('banner-slots');
+    const slotSummary = availableLetters.length === 36 ? 'A–Z, 0–9' : availableLetters.join(', ');
+    if (availLettersText) availLettersText.textContent = slotSummary;
+    if (bannerSlots) bannerSlots.textContent = '(' + availableLetters.length + ' of 36 slots: ' + slotSummary + ')';
     const letterButtons = new Map();
     for (const L of availableLetters) {
       const info = data.letters[L];
@@ -333,6 +342,15 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
       letterButtons.set(L, btn);
     }
 
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     function renderUI(s) {
       const L = s.activeLetter || '—';
       hudLetter.textContent = L;
@@ -340,7 +358,7 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
         hudMaker.textContent = s.meta.handle;
         hudMeta.textContent = s.meta.licence + ' · attested_original · FK ' + (s.meta.fk_confidence * 100).toFixed(1) + '%';
         statsBox.innerHTML =
-          '<div><strong>Slot ' + s.meta.slot + ' (Letter ' + L + ')</strong> — ' + s.meta.note + '</div>' +
+          '<div><strong>Slot ' + escapeHtml(s.meta.slot) + ' (Letter ' + escapeHtml(L) + ')</strong> — ' + escapeHtml(s.meta.note) + '</div>' +
           '<div style="margin-top:6px;">FK 21-landmark confidence: <strong>' + (s.meta.fk_confidence * 100).toFixed(1) + '%</strong> · ' +
           'Max capsule penetration: <strong>' + s.meta.worst_penetration_mm.toFixed(2) + ' mm</strong><br/>' +
           'Review ledger (<code>reviews.json</code>): <strong>' + (s.review?.signer_reviewed ? 'signer-reviewed' : 'machine-checked') + '</strong></div>';

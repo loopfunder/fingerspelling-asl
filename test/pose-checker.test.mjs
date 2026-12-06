@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALLOWED_LICENCES, verifyPoseBundle } from '../tools/desk-check/pose-part.mjs';
 import { checkCapsuleInterpenetration, computeHandFK, loadRigSpec } from '../tools/desk-check/lib/hand-fk.mjs';
 import { classifyLandmarks } from '../tools/desk-check/lib/asl-classifier.mjs';
 import { aggregateJuryVotes } from '../tools/desk-check/lib/jury.mjs';
+import { evaluateJuryReadback, runJuryReadback } from '../tools/desk-check/jury-readback.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..');
@@ -166,4 +169,35 @@ test('aggregateJuryVotes enforces quorum, unrounded median floor, and advisory Â
   ], { quorum: 3, minScore: 0.70 });
   assert.equal(rescued.accepted, false);
   assert.equal(rescued.medianScore, 0.68);
+});
+
+test('jury-readback skips unrendered slots and evaluates mediapipe-detections cleanly', () => {
+  assert.throws(() => evaluateJuryReadback({ renders: [] }), /No render entries/);
+
+  const work = mkdtempSync(join(tmpdir(), 'asl-jury-readback-'));
+  try {
+    const inPath = join(REPO_ROOT, 'renders', 'readback', 'mediapipe-detections.json');
+    const outPath = join(work, 'jury-results.json');
+    const out = runJuryReadback({ inPath, outPath, log: null });
+    assert.deepEqual(Object.keys(out.results.alabaster), ['A', 'B', 'C', 'L', 'Y']);
+    assert.deepEqual(Object.keys(out.results.skin), ['A', 'B', 'C', 'L', 'Y']);
+    for (const letter of ['A', 'B', 'C', 'L', 'Y']) {
+      assert.equal(typeof out.results.skin[letter].jury.accepted, 'boolean');
+      assert.equal(out.results.alabaster[letter].jury.accepted, false);
+    }
+    assert.equal(out.results.skin.A.jury.accepted, true);
+
+    const cliOutPath = join(work, 'jury-cli.json');
+    execFileSync(process.execPath, [
+      join(REPO_ROOT, 'tools', 'desk-check', 'jury-readback.mjs'),
+      inPath,
+      cliOutPath,
+    ], { cwd: REPO_ROOT, encoding: 'utf8' });
+    const cliOut = JSON.parse(readFileSync(cliOutPath, 'utf8'));
+    assert.deepEqual(cliOut, out);
+    assert.deepEqual(Object.keys(cliOut.results.alabaster), ['A', 'B', 'C', 'L', 'Y']);
+    assert.deepEqual(Object.keys(cliOut.results.skin), ['A', 'B', 'C', 'L', 'Y']);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
 });

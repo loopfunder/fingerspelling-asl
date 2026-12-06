@@ -9,7 +9,9 @@
     "check": "node tools/desk-check/local.mjs",
     "jury": "node tools/desk-check/jury-readback.mjs",
     "serve": "python3 -m http.server 8080",
-    "catalog": "node tools/remix/build-pose-catalog.mjs --site _site --out catalog.json"
+    "catalog": "node tools/remix/build-pose-catalog.mjs --site _site --out catalog.json",
+    "formats": "node tools/remix/build-formats.mjs --out dist/formats --usdz --verify",
+    "release": "node tools/remix/build-release.mjs --usdz --verify"
   },
   "engines": {
     "node": ">=22.12.0"

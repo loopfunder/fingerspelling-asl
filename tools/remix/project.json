@@ -8,7 +8,7 @@
   "catalog": "poses",
   "id_pattern": "^(?:[a-z0-9])$",
   "id_first": "a",
-  "id_last": "y",
+  "id_last": "9",
   "words": {
     "item_one": "pose slot",
     "built_one": "pose",

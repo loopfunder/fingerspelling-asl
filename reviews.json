@@ -2,6 +2,86 @@
   "version": 1,
   "policy": "Owner-only endorsement ledger. Fingerspelling letters MUST NOT be posted publicly until a fluent Deaf signer reviews and signs off on each letter here.",
   "letters": {
+    "0": {
+      "slot": "0",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "1": {
+      "slot": "1",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "2": {
+      "slot": "2",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "3": {
+      "slot": "3",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "4": {
+      "slot": "4",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "5": {
+      "slot": "5",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "6": {
+      "slot": "6",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "7": {
+      "slot": "7",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "8": {
+      "slot": "8",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "9": {
+      "slot": "9",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
     "A": {
       "slot": "a",
       "status": "machine-checked",
@@ -26,6 +106,70 @@
       "reviewed_at": null,
       "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
     },
+    "D": {
+      "slot": "d",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "E": {
+      "slot": "e",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "F": {
+      "slot": "f",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "G": {
+      "slot": "g",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "H": {
+      "slot": "h",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "I": {
+      "slot": "i",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "J": {
+      "slot": "j",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "K": {
+      "slot": "k",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
     "L": {
       "slot": "l",
       "status": "machine-checked",
@@ -34,8 +178,112 @@
       "reviewed_at": null,
       "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
     },
+    "M": {
+      "slot": "m",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "N": {
+      "slot": "n",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "O": {
+      "slot": "o",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "P": {
+      "slot": "p",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "Q": {
+      "slot": "q",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "R": {
+      "slot": "r",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "S": {
+      "slot": "s",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "T": {
+      "slot": "t",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "U": {
+      "slot": "u",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "V": {
+      "slot": "v",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "W": {
+      "slot": "w",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "X": {
+      "slot": "x",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
     "Y": {
       "slot": "y",
+      "status": "machine-checked",
+      "signer_reviewed": false,
+      "reviewer": null,
+      "reviewed_at": null,
+      "notes": "Quality sample awaiting fluent Deaf signer review before any public posting."
+    },
+    "Z": {
+      "slot": "z",
       "status": "machine-checked",
       "signer_reviewed": false,
       "reviewer": null,
