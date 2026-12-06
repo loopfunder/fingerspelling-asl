@@ -65,23 +65,28 @@ try {
     assert.equal((await page.evaluate(() => window.__shared)).url, `${origin}/?spell=JOHNB`);
     await context.close();
   }
-  // 4. Save clip records one pass of the word with the browser's recorder.
+  // 4. Save GIF clip produces a valid multi-frame GIF89a and opens the preview card.
   {
     const { context, page } = await open();
-    assert.equal(await page.textContent('#save-btn'), 'Save clip');
-    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.click('#save-btn')]);
-    assert.match(download.suggestedFilename(), /^asl-johnb\.(webm|mp4)$/);
+    assert.equal(await page.textContent('#save-btn'), 'Save GIF clip');
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('#save-btn')]);
+    assert.equal(download.suggestedFilename(), 'asl-johnb.gif');
     const path = join(outDir, download.suggestedFilename());
     await download.saveAs(path);
-    assert.ok((await stat(path)).size > 10000, 'clip has content');
-    console.log(`clip saved: ${path}`);
+    const bytes = await readFile(path);
+    assert.equal(bytes.subarray(0, 6).toString('ascii'), 'GIF89a', 'downloaded clip must start with GIF89a');
+    assert.ok(bytes.length > 5000, 'GIF clip has content');
+    await page.waitForSelector('#clip-preview-media.open img[src^="blob:"]');
+    console.log(`gif clip saved: ${path} (${bytes.length} bytes)`);
     await context.close();
   }
-  // 5. No recorder: Save picture gives a strip of the letters.
+  // 5. No MediaRecorder: GIF clip still works and Save PNG strip produces a strip of the letters.
   {
     const { context, page } = await open(() => { delete window.MediaRecorder; });
-    assert.equal(await page.textContent('#save-btn'), 'Save picture');
-    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.click('#save-btn')]);
+    assert.equal(await page.textContent('#save-btn'), 'Save GIF clip');
+    const videoVisible = await page.locator('#save-video-btn').isVisible();
+    assert.equal(videoVisible, false, 'video button hidden without MediaRecorder');
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.click('#save-strip-btn')]);
     assert.equal(download.suggestedFilename(), 'asl-johnb.png');
     const path = join(outDir, download.suggestedFilename());
     await download.saveAs(path);
@@ -89,5 +94,5 @@ try {
     console.log(`picture saved: ${path}`);
     await context.close();
   }
-  console.log('PASS: ?spell link plays; copy fallback; share sheet; Save clip; Save picture fallback.');
+  console.log('PASS: ?spell link plays; copy fallback; share sheet; Save GIF clip + preview; Save PNG strip.');
 } finally { await browser.close(); server.close(); }

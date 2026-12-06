@@ -53,8 +53,140 @@ export function chooseSaveMode({ MediaRecorder, canCaptureCanvas }) {
 }
 
 export function clipFileName(word, ext) {
-  const letters = cleanSpellLetters(word).toLowerCase();
-  return `asl-${letters || 'fingerspelling'}.${ext}`;
+  const chars = String(word ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, MAX_SPELL_LETTERS).toLowerCase();
+  return `asl-${chars || 'fingerspelling'}.${ext}`;
+}
+
+export function formatByteSize(bytes) {
+  const n = Math.max(0, Number(bytes) || 0);
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function drawRoundedBox(ctx, x, y, w, h, r) {
+  if (typeof ctx.beginPath !== 'function' || typeof ctx.quadraticCurveTo !== 'function') {
+    ctx.fillRect(x, y, w, h);
+    return;
+  }
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+  ctx.fill();
+  if (typeof ctx.stroke === 'function' && ctx.lineWidth > 0) ctx.stroke();
+}
+
+// Draws the live active-letter badge, word tape, and progress bar onto a clip frame.
+export function drawClipOverlay(ctx, width, frameHeight, {
+  letters = [],
+  activeIndex = 0,
+  activeLetter = '',
+  phase = 'hold',
+  progress = 0,
+  mirrored = false,
+} = {}) {
+  const list = Array.isArray(letters) ? letters : [];
+  if (!list.length || width < 40 || frameHeight < 40) return;
+
+  const pad = Math.max(10, Math.round(width * 0.03));
+  const isRest = phase === 'rest';
+  const shownChar = isRest ? '·' : String(activeLetter || list[activeIndex] || '');
+
+  ctx.save();
+
+  // 1. Top-left active letter badge
+  const badgeH = Math.max(38, Math.round(frameHeight * 0.125));
+  const charBox = badgeH - 10;
+  const stepLabel = isRest ? 'DONE' : `${Math.min(list.length, activeIndex + 1)} / ${list.length}`;
+  const subLabel = mirrored ? 'ASL · LEFT' : 'ASL · RIGHT';
+  const badgeW = Math.min(width - pad * 2, Math.max(charBox + 74, Math.round(width * 0.34)));
+
+  ctx.fillStyle = 'rgba(14, 18, 28, 0.86)';
+  ctx.strokeStyle = 'rgba(214, 176, 112, 0.55)';
+  ctx.lineWidth = 1.5;
+  drawRoundedBox(ctx, pad, pad, badgeW, badgeH, 10);
+
+  // Highlighted letter square inside badge
+  ctx.fillStyle = isRest ? 'rgba(152, 162, 179, 0.14)' : 'rgba(214, 176, 112, 0.2)';
+  ctx.strokeStyle = isRest ? 'rgba(152, 162, 179, 0.35)' : '#d6b070';
+  ctx.lineWidth = 1.25;
+  drawRoundedBox(ctx, pad + 5, pad + 5, charBox, charBox, 7);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = isRest ? '#98a2b3' : '#d6b070';
+  ctx.font = `700 ${Math.max(16, Math.round(charBox * 0.62))}px -apple-system, "Segoe UI", Roboto, sans-serif`;
+  ctx.fillText(shownChar, pad + 5 + charBox / 2, pad + 5 + charBox / 2 + 1);
+
+  const metaX = pad + charBox + 14;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ece6db';
+  ctx.font = `700 ${Math.max(10, Math.round(badgeH * 0.27))}px -apple-system, "Segoe UI", Roboto, sans-serif`;
+  ctx.fillText(stepLabel, metaX, pad + badgeH * 0.36);
+  ctx.fillStyle = '#98a2b3';
+  ctx.font = `600 ${Math.max(9, Math.round(badgeH * 0.2))}px -apple-system, "Segoe UI", Roboto, sans-serif`;
+  ctx.fillText(subLabel, metaX, pad + badgeH * 0.69);
+
+  // 2. Centered word progress tape near bottom of hand stage
+  const maxVisible = Math.min(list.length, 10);
+  const startIdx = list.length <= maxVisible
+    ? 0
+    : Math.max(0, Math.min(list.length - maxVisible, activeIndex - Math.floor(maxVisible / 2)));
+  const visible = list.slice(startIdx, startIdx + maxVisible);
+  const chipSize = Math.max(18, Math.min(28, Math.floor((width * 0.84 - (visible.length - 1) * 4) / visible.length)));
+  const gap = Math.max(3, Math.round(chipSize * 0.16));
+  const tapeInnerW = visible.length * chipSize + (visible.length - 1) * gap;
+  const tapePadX = 8;
+  const tapePadY = 5;
+  const tapeW = tapeInnerW + tapePadX * 2;
+  const tapeH = chipSize + tapePadY * 2;
+  const tapeX = Math.round((width - tapeW) / 2);
+  const tapeY = frameHeight - tapeH - Math.max(10, Math.round(frameHeight * 0.03));
+
+  ctx.fillStyle = 'rgba(14, 18, 28, 0.84)';
+  ctx.strokeStyle = 'rgba(35, 43, 62, 0.95)';
+  ctx.lineWidth = 1;
+  drawRoundedBox(ctx, tapeX, tapeY, tapeW, tapeH, 9);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 ${Math.max(11, Math.round(chipSize * 0.56))}px -apple-system, "Segoe UI", Roboto, sans-serif`;
+  for (let i = 0; i < visible.length; i++) {
+    const absIdx = startIdx + i;
+    const isActive = !isRest && absIdx === activeIndex;
+    const isDone = isRest || absIdx < activeIndex;
+    const cx = tapeX + tapePadX + i * (chipSize + gap);
+    const cy = tapeY + tapePadY;
+    if (isActive) {
+      ctx.fillStyle = 'rgba(214, 176, 112, 0.24)';
+      ctx.strokeStyle = '#d6b070';
+      ctx.lineWidth = 1.25;
+      drawRoundedBox(ctx, cx, cy, chipSize, chipSize, 6);
+      ctx.fillStyle = '#f6e2bc';
+    } else {
+      ctx.fillStyle = isDone ? '#c6ccd8' : '#7a8496';
+    }
+    ctx.fillText(visible[i], cx + chipSize / 2, cy + chipSize / 2 + 0.5);
+  }
+
+  // 3. Slim progress track along the bottom edge of the hand frame
+  const barH = Math.max(3, Math.round(frameHeight * 0.008));
+  const clampedProg = Math.max(0, Math.min(1, Number(progress) || 0));
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.fillRect(0, frameHeight - barH, width, barH);
+  ctx.fillStyle = '#d6b070';
+  ctx.fillRect(0, frameHeight - barH, Math.round(width * clampedProg), barH);
+
+  ctx.restore();
 }
 
 // Height of the caption band burned into the bottom of a clip or picture.
