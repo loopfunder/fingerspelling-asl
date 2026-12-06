@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -857,6 +858,38 @@ test('standalone build-speller-bundle.mjs includes AR Quick Look links and escap
     assert.ok(indexHtml.includes('escapeHtml(slot)'));
     assert.ok(indexHtml.includes('escapeHtml(L)'));
     assert.ok(indexHtml.includes('escapeHtml(s.meta.note)'));
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test('build-speller-bundle.mjs executes CLI entrypoint when invoked via a symlinked directory path', () => {
+  const work = mkdtempSync(join(tmpdir(), 'asl-speller-symlink-'));
+  try {
+    const miniRepo = join(work, 'real-repo');
+    const linkRepo = join(work, 'symlink-repo');
+    const outDir = join(work, 'standalone');
+    mkdirSync(join(miniRepo, 'poses', 'a'), { recursive: true });
+    for (const file of ['reviews.json', 'index.html']) {
+      cpSync(join(REPO_ROOT, file), join(miniRepo, file));
+    }
+    for (const dir of ['vendor', 'src', 'tools']) {
+      cpSync(join(REPO_ROOT, dir), join(miniRepo, dir), { recursive: true });
+    }
+    for (const f of ['pose.json', 'part.json', 'part.gltf']) {
+      cpSync(join(REPO_ROOT, 'poses', 'a', f), join(miniRepo, 'poses', 'a', f));
+    }
+    symlinkSync(miniRepo, linkRepo);
+
+    execFileSync(
+      process.execPath,
+      [join(linkRepo, 'tools', 'build-speller-bundle.mjs'), '--standalone-dir', outDir],
+      { cwd: work, encoding: 'utf8' },
+    );
+
+    assert.equal(existsSync(join(outDir, 'speller.html')), true, 'symlinked CLI invocation must produce speller.html');
+    assert.equal(existsSync(join(miniRepo, 'poses', 'index.json')), true);
+    assert.equal(existsSync(join(miniRepo, 'poses', 'speller-bundle.json')), true);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

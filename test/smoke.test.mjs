@@ -44,8 +44,9 @@ test('all 36 poses (A-Z, 0-9) pass deterministic sandbox gate', () => {
   }
 });
 
-test('all 36 poses maintain <= 4.50 mm capsule penetration across every integer frame and keyframe midpoint', () => {
+test('all 36 poses maintain <= 4.50 mm capsule penetration across every integer frame and keyframe subframes', () => {
   const rigSpec = loadRigSpec();
+  const subframeTs = [0.2, 0.25, 0.4, 0.5, 0.6, 0.75, 0.8, 0.85, 0.9, 1];
   for (const slot of ALL_SLOTS) {
     const pose = JSON.parse(readFileSync(join(REPO_ROOT, 'poses', slot, 'pose.json'), 'utf8'));
     const kfs = [...pose.keyframes].sort((a, b) => a.frame - b.frame);
@@ -64,9 +65,11 @@ test('all 36 poses maintain <= 4.50 mm capsule penetration across every integer 
       assert.ok(col.worstPenetration_m <= 0.0045, `slot ${slot} frame ${f} > 4.50mm`);
     }
     for (let i = 0; i < kfs.length - 1; i++) {
-      const midCol = checkCapsuleInterpenetration(interpolatePoseFrame(kfs[i], kfs[i + 1], 0.5), rigSpec);
-      assert.equal(midCol.ok, true, `slot ${slot} midpoint ${kfs[i].frame}->${kfs[i + 1].frame} penetration ${(midCol.worstPenetration_m * 1000).toFixed(2)}mm (${midCol.worstPair})`);
-      assert.ok(midCol.worstPenetration_m <= 0.0045, `slot ${slot} midpoint > 4.50mm`);
+      for (const t of subframeTs) {
+        const subCol = checkCapsuleInterpenetration(interpolatePoseFrame(kfs[i], kfs[i + 1], t), rigSpec);
+        assert.equal(subCol.ok, true, `slot ${slot} subframe ${kfs[i].frame}->${kfs[i + 1].frame} t=${t} penetration ${(subCol.worstPenetration_m * 1000).toFixed(2)}mm (${subCol.worstPair})`);
+        assert.ok(subCol.worstPenetration_m <= 0.0045, `slot ${slot} subframe ${kfs[i].frame}->${kfs[i + 1].frame} t=${t} > 4.50mm`);
+      }
     }
   }
 });

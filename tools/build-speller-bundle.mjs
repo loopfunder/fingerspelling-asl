@@ -3,7 +3,7 @@
 // under poses/*/ using pure-Node apex-frame quaternion math (no Blender required in CI),
 // cross-checking against part.gltf apex animation frames whenever present.
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyPoseBundle } from './desk-check/pose-part.mjs';
@@ -441,7 +441,16 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isMainModule(metaUrl) {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(metaUrl));
+  } catch {
+    return resolve(process.argv[1]) === fileURLToPath(metaUrl);
+  }
+}
+
+if (isMainModule(import.meta.url)) {
   const outIdx = process.argv.indexOf('--standalone-dir');
   const standaloneOutDir = outIdx >= 0 ? process.argv[outIdx + 1] : null;
   buildSpellerArtifacts({ standaloneOutDir });

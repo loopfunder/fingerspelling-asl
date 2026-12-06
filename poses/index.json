@@ -213,8 +213,8 @@
       "pose_url": "poses/n/pose.json",
       "part_url": "poses/n/part.json",
       "gltf_url": "poses/n/part.gltf",
-      "pose_sha256": "bfba55e157bfa6e9f2223d0026999c4f8ee89ec3ea237c632e83f1625a90b57a",
-      "gltf_sha256": "b3e5e81295ad056c568b0c9217d11f7e836e3191019a6153587892ae50eabcb3",
+      "pose_sha256": "5fd6f2696ee8549c72390598b28a2a0074f6e4a3d992b794173d9a105f1a2a01",
+      "gltf_sha256": "47f320ff491a770bf1b7136249ae27b3a6833d9496238e337052379c288873fa",
       "fk_confidence": 0.8326
     },
     {

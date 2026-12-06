@@ -217,6 +217,35 @@ test('rejects intermediate transition-frame interpenetration even when all keyfr
   assert.match(res.reason, /interpenetration/);
 });
 
+test('rejects subframe t=0.85 interpenetration even when keyframes, integer frames, and t=0.5 midpoints pass', () => {
+  const files = loadSlotBundle('n');
+  const pose = JSON.parse(files[0].text);
+  // Reintroduce the early-thumb-tuck transition across 7->10 where frames 7, 8, 9, 10 and t=0.5 pass,
+  // while t=0.85 sweeps pinky_dist through thumb_dist (> 4.50 mm).
+  pose.keyframes[1].thumb = { cmc_oppose: 60, cmc_abduct: -8, mcp: 22, ip: 16 };
+  pose.keyframes[2].thumb = { cmc_oppose: 60, cmc_abduct: -8, mcp: 22, ip: 16 };
+  const kfs = [...pose.keyframes].sort((a, b) => a.frame - b.frame);
+  for (let f = 1; f <= pose.frame_count; f++) {
+    let fp = kfs[0];
+    for (let i = 0; i < kfs.length - 1; i++) {
+      if (kfs[i].frame <= f && kfs[i + 1].frame >= f) {
+        fp = interpolatePoseFrame(kfs[i], kfs[i + 1], (f - kfs[i].frame) / (kfs[i + 1].frame - kfs[i].frame));
+        break;
+      }
+    }
+    assert.equal(checkCapsuleInterpenetration(fp, rigSpec).ok, true, `integer frame ${f} should pass`);
+  }
+  for (let i = 0; i < kfs.length - 1; i++) {
+    assert.equal(checkCapsuleInterpenetration(interpolatePoseFrame(kfs[i], kfs[i + 1], 0.5), rigSpec).ok, true, `midpoint ${i} should pass`);
+  }
+  assert.equal(checkCapsuleInterpenetration(interpolatePoseFrame(kfs[1], kfs[2], 0.85), rigSpec).ok, false, 't=0.85 must collide');
+
+  files[0].text = JSON.stringify(pose);
+  const res = verifyPoseBundle({ itemId: 'n', files, rigSpec });
+  assert.equal(res.accepted, false);
+  assert.match(res.reason, /interpenetration/);
+});
+
 test('rejects degenerate zero, NaN, Infinity, and collinear landmarks cleanly', () => {
   const zeros = Array.from({ length: 21 }, () => [0, 0, 0]);
   const validFk = computeHandFK(JSON.parse(loadSlotBundle('a')[0].text).keyframes[1], rigSpec);
