@@ -54,11 +54,17 @@
       gap: 12px;
       flex-wrap: wrap;
     }
+    /* The stage takes the window height left under the banner; the side panel scrolls on its
+       own, so its content never stretches the hand's box. */
     .layout {
       display: grid;
       grid-template-columns: 1fr 370px;
       flex: 1;
-      min-height: calc(100vh - 38px);
+      min-height: 0;
+    }
+    @media (min-width: 921px) {
+      body { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+      aside.controls { min-height: 0; }
     }
     @media (max-width: 920px) {
       .layout { grid-template-columns: 1fr; }
@@ -66,10 +72,16 @@
     .stage-wrap {
       position: relative;
       background: radial-gradient(circle at 50% 42%, #181f2f 0%, #0b0e15 74%);
-      min-height: 520px;
+      min-height: 0;
       overflow: hidden;
     }
+    @media (min-width: 721px) and (max-width: 920px) {
+      .stage-wrap { height: min(72vh, 640px); min-height: 420px; }
+    }
+    /* Absolutely placed so the drawing buffer's own size can never feed back into the layout. */
     canvas#viewport {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
       display: block;
@@ -318,6 +330,35 @@
       border-color: var(--gold);
       color: var(--gold);
     }
+    .share-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .share-row button:disabled { opacity: 0.55; cursor: progress; }
+    .share-status {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px;
+      min-height: 16px;
+      overflow-wrap: anywhere;
+    }
+    .share-status input {
+      width: 100%;
+      margin-top: 4px;
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0;
+      text-transform: none;
+      padding: 6px 8px;
+    }
+    .share-note {
+      margin: 6px 0 0;
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
     .stats-box {
       background: #0d121d;
       border: 1px solid var(--panel-border);
@@ -352,7 +393,7 @@
         flex-direction: column;
         min-height: 460px;
       }
-      canvas#viewport { height: 460px; flex: none; touch-action: none; }
+      canvas#viewport { position: relative; inset: auto; height: 460px; flex: none; touch-action: none; }
       .stage-hud {
         position: static;
         order: -1;
@@ -461,6 +502,14 @@
           <button class="primary" id="spell-btn">Spell</button>
         </div>
         <div class="warn-line" id="warn-line"></div>
+        <!-- share-tools:start -->
+        <div class="share-row">
+          <button class="secondary" id="share-link-btn" type="button">Share link</button>
+          <button class="secondary" id="save-btn" type="button">Save clip</button>
+        </div>
+        <div class="share-status" id="share-status" role="status" aria-live="polite"></div>
+        <p class="share-note">Share your name in ASL. Links spell the letters A–Z only. Saved clips and pictures carry the site address and the notice that this fingerspelling is pending review by a fluent Deaf signer. Nothing is sent anywhere: files are made in your browser.</p>
+        <!-- share-tools:end -->
       </div>
 
       <div>
@@ -503,6 +552,17 @@
 
   <script type="module">
     import { mountWordSpeller } from './src/speller.js';
+    import {
+      buildSpellUrl,
+      burnInHeight,
+      chooseSaveMode,
+      clipFileName,
+      drawBurnIn,
+      pickClipType,
+      readSpellParam,
+      shareLink,
+      stripLayout,
+    } from './src/share.js';
 
     async function loadSpellerData() {
       const inlineEl = document.getElementById('speller-inline-data');
@@ -622,7 +682,21 @@
       speedVal.textContent = `${s.speed.toFixed(1)}×`;
     }
 
-    const speller = await mountWordSpeller({ canvas, data, onStateChange: renderUI });
+    // Clip recording: each rendered frame is copied, with the caption band below it, into a
+    // 2D canvas whose stream the browser's own recorder records.
+    let composer = null;
+    function composeFrame(src) {
+      const { canvas: out, ctx, frameH, word } = composer;
+      ctx.drawImage(src, 0, 0, src.width, src.height, 0, 0, out.width, frameH);
+      drawBurnIn(ctx, out.width, out.height, word);
+    }
+
+    const speller = await mountWordSpeller({
+      canvas,
+      data,
+      onStateChange: renderUI,
+      onFrame: (src) => { if (composer) composeFrame(src); },
+    });
 
     document.getElementById('spell-btn').addEventListener('click', () => speller.setWord(wordInput.value, { autoPlay: true }));
     wordInput.addEventListener('keydown', (e) => {
@@ -637,6 +711,140 @@
     playBtn.addEventListener('click', () => speller.setPlaying(!playBtn.classList.contains('on')));
     mirrorBtn.addEventListener('click', () => speller.setMirrored(!mirrorBtn.classList.contains('on')));
     speedRange.addEventListener('input', () => speller.setSpeed(speedRange.value));
+    // "My name in ASL": open a shared link already playing, share it, save a clip or picture.
+    const shareBtn = document.getElementById('share-link-btn');
+    const saveBtn = document.getElementById('save-btn');
+    const shareStatus = document.getElementById('share-status');
+    const saveMode = chooseSaveMode({
+      MediaRecorder: window.MediaRecorder,
+      canCaptureCanvas: typeof HTMLCanvasElement.prototype.captureStream === 'function',
+    });
+    saveBtn.textContent = saveMode === 'clip' ? 'Save clip' : 'Save picture';
+
+    const sharedWord = readSpellParam(location.search);
+    if (sharedWord) {
+      wordInput.value = sharedWord;
+      speller.setWord(sharedWord, { autoPlay: true });
+    }
+
+    function setStatus(text) {
+      shareStatus.textContent = text;
+    }
+
+    function spelledText() {
+      return speller.getTokens().join('');
+    }
+
+    shareBtn.addEventListener('click', async () => {
+      const url = buildSpellUrl(location.href, wordInput.value || speller.getWord());
+      const result = await shareLink({ title: 'My name in ASL fingerspelling', text: 'Watch a 3D hand fingerspell it in ASL.', url }, navigator);
+      if (result === 'shared') setStatus('Link shared.');
+      else if (result === 'cancelled') setStatus('');
+      else if (result === 'copied') setStatus(`Link copied: ${url}`);
+      else {
+        setStatus('Copy this link:');
+        const field = document.createElement('input');
+        field.type = 'text';
+        field.readOnly = true;
+        field.value = url;
+        shareStatus.appendChild(field);
+        field.select();
+      }
+    });
+
+    function downloadBlob(blob, name) {
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = href;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 10000);
+    }
+
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    async function saveClip() {
+      const word = spelledText();
+      const type = pickClipType(MediaRecorder.isTypeSupported.bind(MediaRecorder));
+      const scale = Math.min(1, 1280 / canvas.width);
+      const outW = Math.max(2, Math.round((canvas.width * scale) / 2) * 2);
+      const frameH = Math.max(2, Math.round((canvas.height * scale) / 2) * 2);
+      const band = burnInHeight(outW, frameH);
+      const out = document.createElement('canvas');
+      out.width = outW;
+      out.height = frameH + Math.round(band / 2) * 2;
+      composer = { canvas: out, ctx: out.getContext('2d'), scale, frameH, word };
+      composeFrame(canvas);
+      const stream = out.captureStream(30);
+      const chunks = [];
+      const recorder = new MediaRecorder(stream, { mimeType: type.mime, videoBitsPerSecond: 4_000_000 });
+      recorder.addEventListener('dataavailable', (e) => { if (e.data && e.data.size) chunks.push(e.data); });
+      const stopped = new Promise((resolve) => recorder.addEventListener('stop', resolve, { once: true }));
+      speller.restart();
+      recorder.start(250);
+      const seconds = speller.passSeconds();
+      setStatus(`Recording ${word} (${Math.ceil(seconds)} s)…`);
+      await wait(seconds * 1000 + 300);
+      recorder.stop();
+      await stopped;
+      composer = null;
+      stream.getTracks().forEach((t) => t.stop());
+      const name = clipFileName(word, type.ext);
+      downloadBlob(new Blob(chunks, { type: type.mime.split(';')[0] }), name);
+      setStatus(`Clip saved as ${name}.`);
+    }
+
+    async function savePicture() {
+      const tokens = speller.getTokens();
+      const word = tokens.join('');
+      const cell = 360;
+      const layout = stripLayout(tokens.length, cell);
+      const band = burnInHeight(layout.width, layout.height);
+      const out = document.createElement('canvas');
+      out.width = layout.width;
+      out.height = layout.height + band;
+      const ctx = out.getContext('2d');
+      ctx.fillStyle = '#0c0f16';
+      ctx.fillRect(0, 0, out.width, out.height);
+      tokens.forEach((letter, i) => {
+        const x = (i % layout.cols) * cell;
+        const y = Math.floor(i / layout.cols) * cell;
+        speller.renderLetterTo(letter, ctx, x, y, cell, cell);
+        ctx.fillStyle = 'rgba(14, 18, 28, 0.84)';
+        ctx.fillRect(x + 14, y + 14, 56, 56);
+        ctx.fillStyle = '#d6b070';
+        ctx.font = '700 34px -apple-system, "Segoe UI", Roboto, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(letter, x + 42, y + 43);
+      });
+      speller.restorePose();
+      drawBurnIn(ctx, out.width, out.height, word);
+      const blob = await new Promise((resolve) => out.toBlob(resolve, 'image/png'));
+      const name = clipFileName(word, 'png');
+      downloadBlob(blob, name);
+      setStatus(`Picture saved as ${name}.`);
+    }
+
+    saveBtn.addEventListener('click', async () => {
+      if (!speller.getTokens().length) {
+        setStatus('Type a word first.');
+        return;
+      }
+      saveBtn.disabled = true;
+      try {
+        if (saveMode === 'clip') await saveClip();
+        else await savePicture();
+      } catch (err) {
+        composer = null;
+        setStatus('Could not save on this browser. Try again, or take a screenshot.');
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+
     document.querySelectorAll('#cam-pills button').forEach((btn) => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('#cam-pills button').forEach((b) => b.classList.remove('active'));

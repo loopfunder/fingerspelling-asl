@@ -539,6 +539,7 @@ test('public copy preserves MACHINE-CHECKED badge, exposes AR Quick Look, and av
   const targets = [
     ['index.html', extractPublicHtmlText(html)],
     ['src/speller.js', extractJsStringLiterals(spellerJs).join('\n')],
+    ['src/share.js', extractJsStringLiterals(readFileSync(join(REPO_ROOT, 'src', 'share.js'), 'utf8')).join('\n')],
     ['use.txt', useTxt],
     ['README.md', readme],
     ['reviews.json', reviews],
@@ -875,6 +876,10 @@ test('standalone build-speller-bundle.mjs includes AR Quick Look links and escap
     assert.ok(standalone.includes('escapeHtml(slot)'));
     assert.ok(standalone.includes('escapeHtml(L)'));
     assert.ok(standalone.includes('escapeHtml(s.meta.note)'));
+    // The zero-CORS export has its own script without the share helpers; it must not show
+    // share/save buttons that would do nothing.
+    assert.ok(!standalone.includes('id="share-link-btn"'), 'standalone export must not carry inert share buttons');
+    assert.ok(!standalone.includes('id="save-btn"'), 'standalone export must not carry inert save buttons');
 
     const indexHtml = readFileSync(join(REPO_ROOT, 'index.html'), 'utf8');
     assert.ok(indexHtml.includes('encodeURIComponent'));
