@@ -48,15 +48,54 @@ function angleDeg(u, v) {
   return Math.acos(c) * RAD2DEG;
 }
 
-function normalizeLandmarks(landmarks) {
+class DegenerateLandmarksError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'DegenerateLandmarksError';
+    this.degenerate = true;
+  }
+}
+
+function normalizeLandmarks(landmarks, label = 'landmarks') {
   if (!Array.isArray(landmarks) || landmarks.length !== 21) {
     throw new Error(`Expected 21 hand landmarks, got ${landmarks?.length ?? 'invalid'}`);
   }
-  return landmarks.map((p) => (
-    Array.isArray(p)
+  return landmarks.map((p, idx) => {
+    const coords = Array.isArray(p)
       ? [Number(p[0]), Number(p[1]), Number(p[2] ?? 0)]
-      : [Number(p.x), Number(p.y), Number(p.z ?? 0)]
-  ));
+      : (p && typeof p === 'object' ? [Number(p.x), Number(p.y), Number(p.z ?? 0)] : [NaN, NaN, NaN]);
+    if (!coords.every(Number.isFinite)) {
+      throw new DegenerateLandmarksError(`${label}[${idx}] contains non-finite coordinates`);
+    }
+    return coords;
+  });
+}
+
+function validatePalmFrame(lm, label = 'landmarks') {
+  const wrist = lm[0];
+  const indexMcp = lm[5];
+  const middleMcp = lm[9];
+  const pinkyMcp = lm[17];
+
+  const palmScale = dist(wrist, middleMcp);
+  if (!Number.isFinite(palmScale) || palmScale <= 1e-3) {
+    throw new DegenerateLandmarksError(`${label} has collapsed palmScale (${palmScale})`);
+  }
+
+  const palmUp = normalize(sub(middleMcp, wrist));
+  const radialRaw = sub(indexMcp, pinkyMcp);
+  const palmCross = cross(palmUp, radialRaw);
+  const palmCrossNorm = norm(palmCross);
+  if (!Number.isFinite(palmCrossNorm) || palmCrossNorm <= 1e-3) {
+    throw new DegenerateLandmarksError(`${label} has collapsed or collinear palm frame (norm=${palmCrossNorm})`);
+  }
+
+  const palmNormal = normalize(palmCross);
+  if (norm(palmNormal) <= 1e-3) {
+    throw new DegenerateLandmarksError(`${label} has collapsed palmNormal`);
+  }
+
+  return { wrist, indexMcp, middleMcp, pinkyMcp, palmScale, palmUp, radialRaw, palmNormal };
 }
 
 function fingerFeatures(lm, mcpIdx, pipIdx, dipIdx, tipIdx, palmUp, palmNormal, palmScale) {
@@ -94,20 +133,8 @@ function fingerFeatures(lm, mcpIdx, pipIdx, dipIdx, tipIdx, palmUp, palmNormal, 
 }
 
 export function extractHandFeatures(landmarks, options = {}) {
-  const lm = normalizeLandmarks(landmarks);
-
-  const wrist = lm[0];
-  const indexMcp = lm[5];
-  const middleMcp = lm[9];
-  const pinkyMcp = lm[17];
-
-  const palmScale = Math.max(dist(wrist, middleMcp), 1e-4);
-  const palmUp = normalize(sub(middleMcp, wrist));
-  const radialRaw = sub(indexMcp, pinkyMcp);
-  let palmNormal = normalize(cross(palmUp, radialRaw));
-  if (norm(palmNormal) < 1e-6) {
-    palmNormal = [0, -1, 0];
-  }
+  const lm = normalizeLandmarks(landmarks, 'landmarks');
+  const { wrist, indexMcp, middleMcp, pinkyMcp, palmScale, palmUp, palmNormal } = validatePalmFrame(lm, 'landmarks');
   const palmRadial = normalize(cross(palmNormal, palmUp));
   const palmCenter = scale(add(add(wrist, indexMcp), add(middleMcp, pinkyMcp)), 0.25);
 
@@ -159,7 +186,8 @@ export function extractHandFeatures(landmarks, options = {}) {
   };
 
   if (options?.worldLandmarks) {
-    const w = normalizeLandmarks(options.worldLandmarks);
+    const w = normalizeLandmarks(options.worldLandmarks, 'worldLandmarks');
+    validatePalmFrame(w, 'worldLandmarks');
     const wUpVec = normalize(sub(w[9], w[0]));
     const wRadVec = normalize(sub(w[5], w[17]));
     const wIdxVec = normalize(sub(w[8], w[5]));
@@ -585,7 +613,27 @@ function scoreTemplate(features, rules) {
 }
 
 export function classifyLandmarks(landmarks, options = {}) {
-  const features = extractHandFeatures(landmarks, options);
+  let features;
+  try {
+    features = extractHandFeatures(landmarks, options);
+  } catch (err) {
+    if (err?.degenerate) {
+      const zeroMap = Object.fromEntries(Object.keys(TEMPLATES).map((k) => [k, 0]));
+      return {
+        predicted: null,
+        confidence: 0,
+        fit: 0,
+        runnerUp: null,
+        runnerUpConfidence: 0,
+        scores: zeroMap,
+        fits: { ...zeroMap },
+        features: null,
+        degenerate: true,
+        reason: err.message,
+      };
+    }
+    throw err;
+  }
   const raw = {};
   const fits = {};
 

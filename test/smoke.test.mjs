@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { verifyPoseBundle } from '../tools/desk-check/pose-part.mjs';
 import {
   JOINT_NAMES,
+  checkCapsuleInterpenetration,
   getApexPoseFrame,
+  interpolatePoseFrame,
   loadRigSpec,
   poseFrameToGltfQuatMap,
   quaternionAngleDeg,
@@ -39,6 +41,33 @@ test('all 36 poses (A-Z, 0-9) pass deterministic sandbox gate', () => {
     assert.equal(res.meta.licence, 'CC0-1.0');
     assert.equal(res.meta.attested_original, true);
     assert.ok(res.stats.fk_confidence >= 0.70, `slot ${slot} low FK confidence ${res.stats.fk_confidence}`);
+  }
+});
+
+test('all 36 poses maintain <= 4.50 mm capsule penetration across every integer frame and keyframe midpoint', () => {
+  const rigSpec = loadRigSpec();
+  for (const slot of ALL_SLOTS) {
+    const pose = JSON.parse(readFileSync(join(REPO_ROOT, 'poses', slot, 'pose.json'), 'utf8'));
+    const kfs = [...pose.keyframes].sort((a, b) => a.frame - b.frame);
+    const evalAt = (frameNum) => {
+      for (let i = 0; i < kfs.length - 1; i++) {
+        if (kfs[i].frame <= frameNum && kfs[i + 1].frame >= frameNum) {
+          const t = kfs[i + 1].frame === kfs[i].frame ? 0 : (frameNum - kfs[i].frame) / (kfs[i + 1].frame - kfs[i].frame);
+          return interpolatePoseFrame(kfs[i], kfs[i + 1], t);
+        }
+      }
+      return kfs[0];
+    };
+    for (let f = 1; f <= pose.frame_count; f++) {
+      const col = checkCapsuleInterpenetration(evalAt(f), rigSpec);
+      assert.equal(col.ok, true, `slot ${slot} frame ${f} penetration ${(col.worstPenetration_m * 1000).toFixed(2)}mm (${col.worstPair})`);
+      assert.ok(col.worstPenetration_m <= 0.0045, `slot ${slot} frame ${f} > 4.50mm`);
+    }
+    for (let i = 0; i < kfs.length - 1; i++) {
+      const midCol = checkCapsuleInterpenetration(interpolatePoseFrame(kfs[i], kfs[i + 1], 0.5), rigSpec);
+      assert.equal(midCol.ok, true, `slot ${slot} midpoint ${kfs[i].frame}->${kfs[i + 1].frame} penetration ${(midCol.worstPenetration_m * 1000).toFixed(2)}mm (${midCol.worstPair})`);
+      assert.ok(midCol.worstPenetration_m <= 0.0045, `slot ${slot} midpoint > 4.50mm`);
+    }
   }
 });
 

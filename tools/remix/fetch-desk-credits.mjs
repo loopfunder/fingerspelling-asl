@@ -5,7 +5,7 @@
 //
 // Merges validated checked-in desk/credits.json underneath live Desk API merged entries
 // (live Desk entries always take precedence; falls back cleanly offline; never uses git history).
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -64,18 +64,40 @@ function readValidatedFallback(resolvedFallback, slug) {
   };
 }
 
+function discoverExpectedSlots(posesDir, requiredSlots) {
+  if (Array.isArray(requiredSlots) && requiredSlots.length > 0) {
+    return [...new Set(requiredSlots.map((s) => String(s ?? '').trim()).filter(Boolean))].sort();
+  }
+  if (typeof requiredSlots === 'string' && requiredSlots.trim()) {
+    return [...new Set(requiredSlots.split(',').map((s) => s.trim()).filter(Boolean))].sort();
+  }
+  if (!posesDir || !existsSync(posesDir)) return [];
+  return readdirSync(posesDir)
+    .filter((name) => {
+      if (!/^[a-z0-9]{1,8}$/.test(name)) return false;
+      const dir = join(posesDir, name);
+      return statSync(dir).isDirectory() && existsSync(join(dir, 'pose.json')) && existsSync(join(dir, 'part.json'));
+    })
+    .sort((a, b) => a.localeCompare(b));
+}
+
 export async function fetchDeskCredits({
   slug = PROJECT_SLUG,
   apiBase = DEFAULT_API,
   outPath = join(ROOT, 'desk/credits.json'),
-  fallbackPath = join(ROOT, 'desk/credits.json'),
+  fallbackPath = undefined,
   fetchImpl = globalThis.fetch,
   timeoutMs = 8000,
+  requireComplete = false,
+  posesDir = join(ROOT, 'poses'),
+  requiredSlots = null,
 } = {}) {
   const targetUrl = `${apiBase.replace(/\/+$/, '')}?action=board&project=${encodeURIComponent(slug)}`;
   const resolvedOut = resolve(outPath);
-  const resolvedFallback = fallbackPath ? resolve(fallbackPath) : null;
+  const effectiveFallbackPath = fallbackPath === undefined ? (requireComplete ? null : join(ROOT, 'desk/credits.json')) : fallbackPath;
+  const resolvedFallback = effectiveFallbackPath ? resolve(effectiveFallbackPath) : null;
   const fallbackCredits = readValidatedFallback(resolvedFallback, slug);
+  const expectedSlots = requireComplete ? discoverExpectedSlots(posesDir, requiredSlots) : [];
 
   let board = null;
   let fetchError = null;
@@ -107,6 +129,13 @@ export async function fetchDeskCredits({
       ...(fallbackCredits?.items ?? {}),
       ...liveCredits.items,
     };
+    if (requireComplete && expectedSlots.length > 0) {
+      const missing = expectedSlots.filter((id) => !mergedItems[id]?.maker);
+      if (missing.length > 0) {
+        const preview = `${missing.slice(0, 6).join(', ')}${missing.length > 6 ? ', ...' : ''}`;
+        throw new Error(`Live Desk credits incomplete for ${slug}: missing ${missing.length} built pose(s) (${preview})`);
+      }
+    }
     const credits = {
       schema: 'loopfunder-desk-credits-v1',
       slug,
@@ -125,6 +154,13 @@ export async function fetchDeskCredits({
   }
 
   if (fallbackCredits) {
+    if (requireComplete && expectedSlots.length > 0) {
+      const missing = expectedSlots.filter((id) => !fallbackCredits.items[id]?.maker);
+      if (missing.length > 0) {
+        const preview = `${missing.slice(0, 6).join(', ')}${missing.length > 6 ? ', ...' : ''}`;
+        throw new Error(`Desk credits incomplete for ${slug}: missing ${missing.length} built pose(s) (${preview})`);
+      }
+    }
     if (resolvedOut !== resolvedFallback) {
       mkdirSync(dirname(resolvedOut), { recursive: true });
       writeFileSync(resolvedOut, stableStringify(fallbackCredits), 'utf8');
@@ -144,12 +180,16 @@ export async function fetchDeskCredits({
 if (isMainModule(import.meta.url)) {
   const argv = process.argv.slice(2);
   const opt = (name, fallback) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : fallback; };
+  const requireComplete = argv.includes('--require-complete');
   try {
     const res = await fetchDeskCredits({
       slug: opt('--slug', PROJECT_SLUG),
       apiBase: opt('--api', DEFAULT_API),
       outPath: opt('--out', join(ROOT, 'desk/credits.json')),
-      fallbackPath: opt('--fallback', join(ROOT, 'desk/credits.json')),
+      fallbackPath: argv.includes('--fallback') ? opt('--fallback', null) : undefined,
+      requireComplete,
+      posesDir: opt('--poses-dir', join(ROOT, 'poses')),
+      requiredSlots: opt('--require-slots', null),
     });
     if (res.source === 'fallback') {
       console.error(`DESK CREDITS FALLBACK (${res.reason}): using checked-in ledger (${res.count} items) -> ${res.outPath}`);

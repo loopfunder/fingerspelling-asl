@@ -330,29 +330,50 @@ export function verifyPoseBundle({
     }
   }
 
-  // Capsule interpenetration check on all keyframes + transition midpoint into hold
-  const collisionChecks = [];
-  for (const kf of pose.keyframes) {
-    const res = checkCapsuleInterpenetration(kf, rigSpec);
-    collisionChecks.push({ frame: kf.frame, worstPenetration_m: res.worstPenetration_m, worstPair: res.worstPair, ok: res.ok });
+  // Capsule interpenetration check across every integer frame 1..frame_count
+  // and every consecutive keyframe midpoint (<= 4.50 mm across the full clip).
+  const evalAtFrame = (frameNum) => {
+    for (let i = 0; i < pose.keyframes.length - 1; i++) {
+      const a = pose.keyframes[i];
+      const b = pose.keyframes[i + 1];
+      if (a.frame <= frameNum && b.frame >= frameNum) {
+        const t = b.frame === a.frame ? 0 : (frameNum - a.frame) / (b.frame - a.frame);
+        return interpolatePose(a, b, t);
+      }
+    }
+    return pose.keyframes[0];
+  };
+
+  let worstClipPenetration_m = 0;
+  for (let frame = 1; frame <= pose.frame_count; frame++) {
+    const res = checkCapsuleInterpenetration(evalAtFrame(frame), rigSpec);
+    if (res.worstPenetration_m > worstClipPenetration_m) {
+      worstClipPenetration_m = res.worstPenetration_m;
+    }
     if (!res.ok) {
       const c = res.collisions[0];
       return fail(
-        `finger interpenetration on frame ${kf.frame}: ${c.a} intersects ${c.b} by ${(c.penetration_m * 1000).toFixed(2)} mm (limit ${(res.maxAllowed_m * 1000).toFixed(2)} mm)`,
+        `finger interpenetration on frame ${frame}: ${c.a} intersects ${c.b} by ${(c.penetration_m * 1000).toFixed(2)} mm (limit ${(res.maxAllowed_m * 1000).toFixed(2)} mm)`,
         { collisions: res.collisions },
       );
     }
   }
-  // Check transition midpoint between neutral[0] and first hold frame
-  const firstHold = pose.keyframes.find((kf) => kf.phase === 'hold' || kf.phase === 'motion');
-  const midTrans = interpolatePose(pose.keyframes[0], firstHold, 0.5);
-  const midCol = checkCapsuleInterpenetration(midTrans, rigSpec);
-  if (!midCol.ok) {
-    const c = midCol.collisions[0];
-    return fail(
-      `finger interpenetration during neutral->hold transition: ${c.a} intersects ${c.b} by ${(c.penetration_m * 1000).toFixed(2)} mm`,
-      { collisions: midCol.collisions },
-    );
+  for (let i = 0; i < pose.keyframes.length - 1; i++) {
+    const a = pose.keyframes[i];
+    const b = pose.keyframes[i + 1];
+    const midFrame = (a.frame + b.frame) / 2;
+    const midPose = interpolatePose(a, b, 0.5);
+    const midCol = checkCapsuleInterpenetration(midPose, rigSpec);
+    if (midCol.worstPenetration_m > worstClipPenetration_m) {
+      worstClipPenetration_m = midCol.worstPenetration_m;
+    }
+    if (!midCol.ok) {
+      const c = midCol.collisions[0];
+      return fail(
+        `finger interpenetration during transition ${a.frame}->${b.frame} (frame ${midFrame}): ${c.a} intersects ${c.b} by ${(c.penetration_m * 1000).toFixed(2)} mm (limit ${(midCol.maxAllowed_m * 1000).toFixed(2)} mm)`,
+        { collisions: midCol.collisions },
+      );
+    }
   }
 
   // Deterministic 21-landmark FK + geometric classifier check
@@ -381,7 +402,7 @@ export function verifyPoseBundle({
     item_id: itemId,
     bundle_sha256: bundleSha256,
     accepted: true,
-    summary: `${itemId} (${meta.letter}): CC0-1.0, ${pose.frame_count}f @ ${pose.fps}fps, hold ${pose.hold_range[0]}..${pose.hold_range[1]}, max_pen=${(apexCheck.worstPenetration_m * 1000).toFixed(2)}mm, FK=${classification.predicted} (${(classification.confidence * 100).toFixed(1)}%)`,
+    summary: `${itemId} (${meta.letter}): CC0-1.0, ${pose.frame_count}f @ ${pose.fps}fps, hold ${pose.hold_range[0]}..${pose.hold_range[1]}, max_pen=${(worstClipPenetration_m * 1000).toFixed(2)}mm, FK=${classification.predicted} (${(classification.confidence * 100).toFixed(1)}%)`,
     meta,
     stats: {
       total_bytes: totalBytes,
@@ -389,7 +410,7 @@ export function verifyPoseBundle({
       fps: pose.fps,
       hold_frames: pose.hold_range[1] - pose.hold_range[0] + 1,
       apex_frame: apexFrame,
-      worst_penetration_mm: Number((Math.max(...collisionChecks.map((c) => c.worstPenetration_m), midCol.worstPenetration_m) * 1000).toFixed(3)),
+      worst_penetration_mm: Number((worstClipPenetration_m * 1000).toFixed(3)),
       fk_predicted: classification.predicted,
       fk_confidence: classification.confidence,
       fk_fit: classification.fit,
