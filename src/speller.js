@@ -4,6 +4,7 @@
 // Displays live per-letter maker credit, CC0 licence, and "machine-checked" vs "signer-reviewed"
 // badge from reviews.json, plus Left-Handed Mirror toggle, dynamic motion paths, and double-letter bounce.
 
+import { softbox } from './backdrop.js';
 import * as THREE from '../vendor/three.mjs';
 
 // Vertical field of view of the speller camera, and how much room is left around the hand.
@@ -420,10 +421,10 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0c0f16);
+  scene.background = softbox(new THREE.Color(0x4385a2));
   scene.fog = new THREE.FogExp2(0x0c0f16, 0.55);
 
   const camera = new THREE.PerspectiveCamera(CAMERA_VFOV_DEG, 1, 0.02, 12);
@@ -449,13 +450,13 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
   fillLight.position.set(1.15, 0.75, 0.85);
   scene.add(fillLight);
 
-  const rimLight = new THREE.DirectionalLight(0xffd79e, 1.55);
+  const rimLight = new THREE.DirectionalLight(0xffc49c, 2.15);
   rimLight.position.set(0.42, 1.15, -1.25);
   scene.add(rimLight);
 
   // Dark museum studio floor disc
   const floorGeo = new THREE.CylinderGeometry(1.6, 1.6, 0.004, 48);
-  const floorMat = new THREE.MeshStandardMaterial({ color: 0x10141e, roughness: 0.52, metalness: 0.08 });
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0x14253b, roughness: 0.78, metalness: 0.08 });
   const floor = new THREE.Mesh(floorGeo, floorMat);
   floor.position.y = -0.003;
   floor.receiveShadow = true;
