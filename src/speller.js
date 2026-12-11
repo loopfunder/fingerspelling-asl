@@ -4,7 +4,7 @@
 // Displays live per-letter maker credit, CC0 licence, and "machine-checked" vs "signer-reviewed"
 // badge from reviews.json, plus Left-Handed Mirror toggle, dynamic motion paths, and double-letter bounce.
 
-import { softbox } from './backdrop.js';
+import { lightStage, softbox } from './backdrop.js';
 import * as THREE from '../vendor/three.mjs';
 
 // Vertical field of view of the speller camera, and how much room is left around the hand.
@@ -461,6 +461,19 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
   floor.position.y = -0.003;
   floor.receiveShadow = true;
   scene.add(floor);
+  const dial=lightStage(.133,new THREE.Color(0xffda91));
+  dial.position.y=.001;
+  scene.add(dial);
+  const plain=document.getElementById('plain-stage');
+  plain?.addEventListener('click',()=>{
+    const quiet=plain.getAttribute('aria-pressed')!=='true';
+    plain.setAttribute('aria-pressed',String(quiet));
+    plain.textContent=quiet?'Show studio':'Plain background';
+    dial.visible=!quiet;
+    scene.background.dispose();
+    scene.background=softbox(new THREE.Color(0x4385a2),quiet);
+    renderer.render(scene,camera);
+  });
 
   // Load the shared alabaster right-hand glTF rig
   const { root: handScene, nodesByName } = await parseEmbeddedGltf(data.baseGltf);
