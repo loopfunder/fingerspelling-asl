@@ -130,3 +130,10 @@ test('without a share sheet the link is copied; without a clipboard it is shown'
   const failing = { share: async () => { throw new Error('NotAllowed'); }, clipboard: { writeText: async (s) => { copied = s; } } };
   assert.equal(await shareLink({ url: 'u3' }, failing), 'copied');
 });
+
+test('the word field can shrink to leave the Spell button visible on narrow screens', () => {
+  // The default intrinsic width of a text input can exceed the remaining row width.
+  const rule = /input\[type="text"\]\s*\{([^}]*)\}/.exec(html)?.[1];
+  assert.ok(rule, 'Missing word input styles');
+  assert.match(rule, /(?:^|;)\s*min-(?:width|inline-size)\s*:\s*0(?:px)?\s*(?:;|$)/);
+});
