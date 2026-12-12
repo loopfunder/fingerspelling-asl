@@ -113,6 +113,8 @@ def _create_packed_jpeg_image(name, rgb_float, colorspace="sRGB", quality=86):
         loaded.name = name
         loaded.colorspace_settings.name = colorspace
         loaded.pack()
+        # Keep material map names useful in glTF and stable across builds.
+        loaded.filepath_raw = f"//{name}.jpg"
         return loaded
     finally:
         if os.path.exists(tmp_path):
@@ -178,12 +180,13 @@ def create_materials(tex_size=256, material_mode="alabaster"):
     # Slate pedestal (used in both modes)
     fbm_s = _fbm_2d(tex_size, [4, 12, 32, 64], seed=303)
     speck = _value_noise_2d(tex_size, tex_size, 112, seed=307)
+    seam = np.exp(-np.square((fbm_s - 0.54) / 0.02)) * np.clip(3 * speck - 1, 0, 1)
     slate_albedo = np.stack([
-        0.09 + 0.06 * fbm_s + 0.02 * speck,
-        0.10 + 0.06 * fbm_s + 0.02 * speck,
-        0.12 + 0.07 * fbm_s + 0.02 * speck,
+        0.066 + 0.08 * fbm_s + 0.035 * speck + 0.033 * seam,
+        0.085 + 0.10 * fbm_s + 0.036 * speck + 0.039 * seam,
+        0.122 + 0.126 * fbm_s + 0.039 * speck + 0.047 * seam,
     ], axis=-1)
-    slate_rough = np.clip(0.38 + 0.20 * fbm_s, 0.30, 0.65)
+    slate_rough = np.clip(0.52 + 0.22 * fbm_s + 0.09 * speck - 0.08 * seam, 0.50, 0.82)
     slate_normal = _height_to_normal(0.7 * fbm_s + 0.3 * speck, strength=2.0)
     mat_slate = _build_pbr_material(
         "SlatePedestal", slate_albedo, slate_rough, slate_normal,
@@ -233,11 +236,11 @@ def create_materials(tex_size=256, material_mode="alabaster"):
         0.81 + 0.09 * blend_a,
         0.75 + 0.08 * blend_a,
     ], axis=-1)
-    alabaster_rough = np.clip(0.30 + 0.15 * (1.0 - fbm_a) + 0.04 * grain_a, 0.24, 0.52)
+    alabaster_rough = np.clip(0.34 + 0.14 * (1.0 - fbm_a) + 0.046 * grain_a, 0.28, 0.54)
     alabaster_normal = _height_to_normal(0.6 * fbm_a + 0.4 * grain_a, strength=1.4)
     mat_alabaster = _build_pbr_material(
         "AlabasterPorcelain", alabaster_albedo, alabaster_rough, alabaster_normal,
-        metallic=0.0, coat=0.24, coat_rough=0.20, normal_strength=0.30,
+        metallic=0.0, coat=0.13, coat_rough=0.32, normal_strength=0.26,
     )
 
     # Brushed architectural bronze joints & inlay rings
@@ -247,11 +250,11 @@ def create_materials(tex_size=256, material_mode="alabaster"):
     fbm_b = _fbm_2d(tex_size, [6, 16, 32], seed=211)
     brushed = 0.62 * streaks + 0.38 * fbm_b
     bronze_albedo = np.stack([
-        0.48 + 0.16 * brushed,
-        0.35 + 0.12 * brushed,
-        0.21 + 0.08 * brushed,
+        0.52 + 0.17 * brushed,
+        0.343 + 0.138 * brushed,
+        0.178 + 0.107 * brushed,
     ], axis=-1)
-    bronze_rough = np.clip(0.24 + 0.16 * (1.0 - brushed), 0.18, 0.44)
+    bronze_rough = np.clip(0.18 + 0.18 * (1.0 - brushed), 0.18, 0.38)
     bronze_normal = _height_to_normal(brushed, strength=1.8)
     mat_bronze = _build_pbr_material(
         "BrushedBronzeJoint", bronze_albedo, bronze_rough, bronze_normal,
@@ -357,6 +360,11 @@ def _make_loft_object(name, rings, material, parent=None, location=(0, 0, 0), se
 def _make_sphere_object(name, radius, scale_xyz, material, parent=None, location=(0, 0, 0), segs=18, rings=12):
     bm = bmesh.new()
     bmesh.ops.create_uvsphere(bm, u_segments=segs, v_segments=rings, radius=radius)
+    # Hash iteration otherwise changes sphere index ordering between exports.
+    bm.verts.index_update()
+    ordered = sorted(bm.faces, key=lambda face: tuple(sorted(v.index for v in face.verts)))
+    ranks = {face: i for i, face in enumerate(ordered)}
+    bm.faces.sort(key=ranks.get)
     for v in bm.verts:
         v.co.x *= scale_xyz[0]
         v.co.y *= scale_xyz[1]
@@ -414,23 +422,61 @@ def _make_phalanx_segment(name, length, r_base, r_tip, material, parent=None, lo
 # Sculpted Alabaster Plinth, Forearm, and 22-DOF Articulated Right Hand
 # ---------------------------------------------------------------------------
 
+def _engrave_foot(root, bronze, segments):
+    """Diamond-cut compass ticks inlaid flush with the tapered stone drum."""
+    bm = bmesh.new()
+    for i in range(segments):
+        angle = math.tau * i / segments
+        cos_a, sin_a = math.cos(angle), math.sin(angle)
+        height = 0.008 if i % 6 == 0 else (0.005 if i % 3 == 0 else 0.003)
+        width = 0.0028 if i % 6 == 0 else 0.0014
+        rings = []
+        for relief, scale in ((-0.001, 1), (0.0007, 1), (0.0012, 0.65)):
+            ring = []
+            for u, v in ((0, -height), (width, 0), (0, height), (-width, 0)):
+                z = 0.053 + scale * v
+                r = 0.098 - (z - 0.036) / 6 + relief
+                ring.append(bm.verts.new((cos_a*r - sin_a*u*scale, sin_a*r + cos_a*u*scale, z)))
+            rings.append(ring)
+        for a, b in zip(rings, rings[1:]):
+            for j in range(4):
+                k = (j + 1) % 4
+                bm.faces.new((a[j], a[k], b[k], b[j]))
+        bm.faces.new(tuple(reversed(rings[0])))
+        bm.faces.new(tuple(rings[-1]))
+    return _finalize_mesh_object("Pedestal_Bronze_Graduations", bm, bronze, parent=root, smooth=False)
+
+
 def _build_pedestal(root, mats, rig_spec):
-    """Chamfered dark-slate pedestal grounded strictly at Blender Z = 0.00 m."""
-    top_z = rig_spec["pedestal_top_z"]
-    pedestal_rings = [
-        (0.000, 0.114, 0.114),
-        (0.008, 0.116, 0.116),
-        (0.022, 0.116, 0.116),
-        (0.030, 0.106, 0.106),
-        (0.036, 0.098, 0.098),
-        (0.072, 0.092, 0.092),
-        (0.080, 0.084, 0.084),
-        (top_z, 0.060, 0.060),
+    """Turned slate footing with a recessed bronze bezel and a tapered crown."""
+    top = rig_spec["pedestal_top_z"]
+    segments = 72
+    # Inset the two reveals between tangent support loops. The forearm
+    # mount remains at the calibrated rig height above the ground plane.
+    profile = [
+        (0.000, 0.109), (0.001, 0.112), (0.003, 0.115),
+        (0.005, 0.116), (0.015, 0.116), (0.017, 0.115),
+        (0.018, 0.112), (0.021, 0.112), (0.022, 0.114),
+        (0.024, 0.114), (0.028, 0.110), (0.030, 0.106),
+        (0.031, 0.101), (0.033, 0.099), (0.036, 0.098),
+        (0.072, 0.092), (0.074, 0.091), (0.075, 0.088),
+        (0.078, 0.088), (0.079, 0.086), (0.082, 0.083),
+        (0.084, 0.078), (top, 0.060),
     ]
-    _make_loft_object("Pedestal_Slate_Base", pedestal_rings, mats["slate"], parent=root, segments=36)
-    _make_torus_ring("Pedestal_Bronze_Ring_Lower", 0.112, 0.0032, mats["bronze_trim"], parent=root, location=(0, 0, 0.025), segs_major=36)
-    _make_torus_ring("Pedestal_Bronze_Ring_Upper", 0.089, 0.0030, mats["bronze_trim"], parent=root, location=(0, 0, 0.075), segs_major=36)
-    _make_torus_ring("Forearm_Base_Collar", 0.044, 0.0045, mats["bronze_trim"], parent=root, location=(0, 0, top_z + 0.003), segs_major=28)
+    _make_loft_object("Pedestal_Slate_Base", [(z, r, r) for z, r in profile],
+                      mats["slate"], parent=root, segments=segments)
+    bronze = mats["bronze_trim"]
+    for name, z, radius, gauge in (
+            ("Lower", 0.0195, 0.1124, 0.0018),
+            ("Lower_Fillet", 0.041, 0.0971, 0.0008),
+            ("Upper_Fillet", 0.065, 0.0932, 0.0008),
+            ("Upper", 0.076, 0.0888, 0.0025)):
+        _make_torus_ring(f"Pedestal_Bronze_Ring_{name}", radius, gauge, bronze, parent=root,
+                         location=(0, 0, z), segs_major=segments, segs_minor=8)
+    if bronze != mats["slate"]:
+        _engrave_foot(root, bronze, segments)
+    _make_torus_ring("Forearm_Base_Collar", 0.044, 0.0045, bronze, parent=root,
+                     location=(0, 0, top + 0.003), segs_major=48)
 
 
 def _build_hand_22dof(wrist_joint, mats, rig_spec):
@@ -645,7 +691,7 @@ def _glb_to_embedded_gltf(glb_path, gltf_path):
         out.write("\n")
 
 
-def build_pose_scene(pose_doc, out_gltf=None, material_mode="alabaster", tex_size=256):
+def build_pose_scene(pose_doc, out_gltf=None, material_mode="alabaster", tex_size=384):
     rig_spec = load_rig_spec()
     clear_scene()
     scene = bpy.context.scene
@@ -673,6 +719,7 @@ def build_pose_scene(pose_doc, out_gltf=None, material_mode="alabaster", tex_siz
                 export_format="GLB",
                 export_yup=True,
                 export_apply=False,
+                export_current_frame=True,
                 export_animations=True,
                 export_animation_mode="SCENE",
                 export_anim_scene_split_object=False,
