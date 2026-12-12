@@ -6,6 +6,7 @@
 //   node tools/remix/build-release.mjs --out dist --usdz --verify --blender blender --credits desk/credits.json
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { stageBlenderSources } from './stage-blender-sources.mjs';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import { buildFormats } from './build-formats.mjs';
@@ -211,6 +212,7 @@ export function buildRelease({
     }
   }
 
+  stageBlenderSources(root, stage);
   buildFormats({ root, outDir: stage, ids, usdz, verify, blender, log });
 
   const creditsMap = loadDeskCredits(root, creditsPath);

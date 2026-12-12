@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "files": [
+    "tools/build-pose.py",
+    "tools/rig/hand_rig.py",
+    "tools/rig/rig-spec.json"
+  ]
+}

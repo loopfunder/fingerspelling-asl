@@ -113,6 +113,8 @@ def _create_packed_jpeg_image(name, rgb_float, colorspace="sRGB", quality=86):
         loaded.name = name
         loaded.colorspace_settings.name = colorspace
         loaded.pack()
+        # Keep material map names useful in glTF and stable across builds.
+        loaded.filepath_raw = f"//{name}.jpg"
         return loaded
     finally:
         if os.path.exists(tmp_path):
@@ -178,12 +180,13 @@ def create_materials(tex_size=256, material_mode="alabaster"):
     # Slate pedestal (used in both modes)
     fbm_s = _fbm_2d(tex_size, [4, 12, 32, 64], seed=303)
     speck = _value_noise_2d(tex_size, tex_size, 112, seed=307)
+    seam = np.exp(-np.square((fbm_s - 0.54) / 0.02)) * np.clip(3 * speck - 1, 0, 1)
     slate_albedo = np.stack([
-        0.09 + 0.06 * fbm_s + 0.02 * speck,
-        0.10 + 0.06 * fbm_s + 0.02 * speck,
-        0.12 + 0.07 * fbm_s + 0.02 * speck,
+        0.066 + 0.08 * fbm_s + 0.035 * speck + 0.033 * seam,
+        0.085 + 0.10 * fbm_s + 0.036 * speck + 0.039 * seam,
+        0.122 + 0.126 * fbm_s + 0.039 * speck + 0.047 * seam,
     ], axis=-1)
-    slate_rough = np.clip(0.38 + 0.20 * fbm_s, 0.30, 0.65)
+    slate_rough = np.clip(0.52 + 0.22 * fbm_s + 0.09 * speck - 0.08 * seam, 0.50, 0.82)
     slate_normal = _height_to_normal(0.7 * fbm_s + 0.3 * speck, strength=2.0)
     mat_slate = _build_pbr_material(
         "SlatePedestal", slate_albedo, slate_rough, slate_normal,
@@ -233,11 +236,11 @@ def create_materials(tex_size=256, material_mode="alabaster"):
         0.81 + 0.09 * blend_a,
         0.75 + 0.08 * blend_a,
     ], axis=-1)
-    alabaster_rough = np.clip(0.30 + 0.15 * (1.0 - fbm_a) + 0.04 * grain_a, 0.24, 0.52)
+    alabaster_rough = np.clip(0.34 + 0.14 * (1.0 - fbm_a) + 0.046 * grain_a, 0.28, 0.54)
     alabaster_normal = _height_to_normal(0.6 * fbm_a + 0.4 * grain_a, strength=1.4)
     mat_alabaster = _build_pbr_material(
         "AlabasterPorcelain", alabaster_albedo, alabaster_rough, alabaster_normal,
-        metallic=0.0, coat=0.24, coat_rough=0.20, normal_strength=0.30,
+        metallic=0.0, coat=0.13, coat_rough=0.32, normal_strength=0.26,
     )
 
     # Brushed architectural bronze joints & inlay rings
@@ -247,11 +250,11 @@ def create_materials(tex_size=256, material_mode="alabaster"):
     fbm_b = _fbm_2d(tex_size, [6, 16, 32], seed=211)
     brushed = 0.62 * streaks + 0.38 * fbm_b
     bronze_albedo = np.stack([
-        0.48 + 0.16 * brushed,
-        0.35 + 0.12 * brushed,
-        0.21 + 0.08 * brushed,
+        0.52 + 0.17 * brushed,
+        0.343 + 0.138 * brushed,
+        0.178 + 0.107 * brushed,
     ], axis=-1)
-    bronze_rough = np.clip(0.24 + 0.16 * (1.0 - brushed), 0.18, 0.44)
+    bronze_rough = np.clip(0.18 + 0.18 * (1.0 - brushed), 0.18, 0.38)
     bronze_normal = _height_to_normal(brushed, strength=1.8)
     mat_bronze = _build_pbr_material(
         "BrushedBronzeJoint", bronze_albedo, bronze_rough, bronze_normal,
@@ -357,6 +360,11 @@ def _make_loft_object(name, rings, material, parent=None, location=(0, 0, 0), se
 def _make_sphere_object(name, radius, scale_xyz, material, parent=None, location=(0, 0, 0), segs=18, rings=12):
     bm = bmesh.new()
     bmesh.ops.create_uvsphere(bm, u_segments=segs, v_segments=rings, radius=radius)
+    # Hash iteration otherwise changes sphere index ordering between exports.
+    bm.verts.index_update()
+    ordered = sorted(bm.faces, key=lambda face: tuple(sorted(v.index for v in face.verts)))
+    ranks = {face: i for i, face in enumerate(ordered)}
+    bm.faces.sort(key=ranks.get)
     for v in bm.verts:
         v.co.x *= scale_xyz[0]
         v.co.y *= scale_xyz[1]
@@ -414,23 +422,61 @@ def _make_phalanx_segment(name, length, r_base, r_tip, material, parent=None, lo
 # Sculpted Alabaster Plinth, Forearm, and 22-DOF Articulated Right Hand
 # ---------------------------------------------------------------------------
 
+def _engrave_foot(root, bronze, segments):
+    """Diamond-cut compass ticks inlaid flush with the tapered stone drum."""
+    bm = bmesh.new()
+    for i in range(segments):
+        angle = math.tau * i / segments
+        cos_a, sin_a = math.cos(angle), math.sin(angle)
+        height = 0.008 if i % 6 == 0 else (0.005 if i % 3 == 0 else 0.003)
+        width = 0.0028 if i % 6 == 0 else 0.0014
+        rings = []
+        for relief, scale in ((-0.001, 1), (0.0007, 1), (0.0012, 0.65)):
+            ring = []
+            for u, v in ((0, -height), (width, 0), (0, height), (-width, 0)):
+                z = 0.053 + scale * v
+                r = 0.098 - (z - 0.036) / 6 + relief
+                ring.append(bm.verts.new((cos_a*r - sin_a*u*scale, sin_a*r + cos_a*u*scale, z)))
+            rings.append(ring)
+        for a, b in zip(rings, rings[1:]):
+            for j in range(4):
+                k = (j + 1) % 4
+                bm.faces.new((a[j], a[k], b[k], b[j]))
+        bm.faces.new(tuple(reversed(rings[0])))
+        bm.faces.new(tuple(rings[-1]))
+    return _finalize_mesh_object("Pedestal_Bronze_Graduations", bm, bronze, parent=root, smooth=False)
+
+
 def _build_pedestal(root, mats, rig_spec):
-    """Chamfered dark-slate pedestal grounded strictly at Blender Z = 0.00 m."""
-    top_z = rig_spec["pedestal_top_z"]
-    pedestal_rings = [
-        (0.000, 0.114, 0.114),
-        (0.008, 0.116, 0.116),
-        (0.022, 0.116, 0.116),
-        (0.030, 0.106, 0.106),
-        (0.036, 0.098, 0.098),
-        (0.072, 0.092, 0.092),
-        (0.080, 0.084, 0.084),
-        (top_z, 0.060, 0.060),
+    """Turned slate footing with a recessed bronze bezel and a tapered crown."""
+    top = rig_spec["pedestal_top_z"]
+    segments = 72
+    # Inset the two reveals between tangent support loops. The forearm
+    # mount remains at the calibrated rig height above the ground plane.
+    profile = [
+        (0.000, 0.109), (0.001, 0.112), (0.003, 0.115),
+        (0.005, 0.116), (0.015, 0.116), (0.017, 0.115),
+        (0.018, 0.112), (0.021, 0.112), (0.022, 0.114),
+        (0.024, 0.114), (0.028, 0.110), (0.030, 0.106),
+        (0.031, 0.101), (0.033, 0.099), (0.036, 0.098),
+        (0.072, 0.092), (0.074, 0.091), (0.075, 0.088),
+        (0.078, 0.088), (0.079, 0.086), (0.082, 0.083),
+        (0.084, 0.078), (top, 0.060),
     ]
-    _make_loft_object("Pedestal_Slate_Base", pedestal_rings, mats["slate"], parent=root, segments=36)
-    _make_torus_ring("Pedestal_Bronze_Ring_Lower", 0.112, 0.0032, mats["bronze_trim"], parent=root, location=(0, 0, 0.025), segs_major=36)
-    _make_torus_ring("Pedestal_Bronze_Ring_Upper", 0.089, 0.0030, mats["bronze_trim"], parent=root, location=(0, 0, 0.075), segs_major=36)
-    _make_torus_ring("Forearm_Base_Collar", 0.044, 0.0045, mats["bronze_trim"], parent=root, location=(0, 0, top_z + 0.003), segs_major=28)
+    _make_loft_object("Pedestal_Slate_Base", [(z, r, r) for z, r in profile],
+                      mats["slate"], parent=root, segments=segments)
+    bronze = mats["bronze_trim"]
+    for name, z, radius, gauge in (
+            ("Lower", 0.0195, 0.1124, 0.0018),
+            ("Lower_Fillet", 0.041, 0.0971, 0.0008),
+            ("Upper_Fillet", 0.065, 0.0932, 0.0008),
+            ("Upper", 0.076, 0.0888, 0.0025)):
+        _make_torus_ring(f"Pedestal_Bronze_Ring_{name}", radius, gauge, bronze, parent=root,
+                         location=(0, 0, z), segs_major=segments, segs_minor=8)
+    if bronze != mats["slate"]:
+        _engrave_foot(root, bronze, segments)
+    _make_torus_ring("Forearm_Base_Collar", 0.044, 0.0045, bronze, parent=root,
+                     location=(0, 0, top + 0.003), segs_major=48)
 
 
 def _build_hand_22dof(wrist_joint, mats, rig_spec):
@@ -645,7 +691,7 @@ def _glb_to_embedded_gltf(glb_path, gltf_path):
         out.write("\n")
 
 
-def build_pose_scene(pose_doc, out_gltf=None, material_mode="alabaster", tex_size=256):
+def build_pose_scene(pose_doc, out_gltf=None, material_mode="alabaster", tex_size=384):
     rig_spec = load_rig_spec()
     clear_scene()
     scene = bpy.context.scene
@@ -673,6 +719,7 @@ def build_pose_scene(pose_doc, out_gltf=None, material_mode="alabaster", tex_siz
                 export_format="GLB",
                 export_yup=True,
                 export_apply=False,
+                export_current_frame=True,
                 export_animations=True,
                 export_animation_mode="SCENE",
                 export_anim_scene_split_object=False,
@@ -709,6 +756,10 @@ def _setup_studio_cycles(samples=48, res=(800, 600), backdrop_mode="museum"):
     scene.cycles.device = "CPU"
     scene.cycles.samples = samples
     scene.cycles.use_denoising = True
+    if backdrop_mode == "museum":
+        scene.cycles.max_bounces = 5
+        scene.cycles.use_adaptive_sampling = True
+        scene.cycles.adaptive_threshold = 0.05
     scene.render.resolution_x = res[0]
     scene.render.resolution_y = res[1]
     scene.render.resolution_percentage = 100
@@ -734,11 +785,12 @@ def _setup_studio_cycles(samples=48, res=(800, 600), backdrop_mode="museum"):
             bg.inputs["Color"].default_value = (0.14, 0.16, 0.19, 1.0)
             bg.inputs["Strength"].default_value = 0.90
         else:
-            bg.inputs["Color"].default_value = (0.020, 0.024, 0.034, 1.0)
-            bg.inputs["Strength"].default_value = 0.55
+            bg.inputs["Color"].default_value = (0.18, 0.24, 0.34, 1.0)
+            bg.inputs["Strength"].default_value = 0.75
 
-    # Ground backdrop disc
-    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=1.8, depth=0.012, location=(0, 0, -0.006))
+    # Keep the same neutral calibration for the hand-landmark readback.
+    # The gallery needs a seamless sweep even at the low front view.
+    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=(1.8 if backdrop_mode == "readback_light" else 12.0), depth=0.012, location=(0, 0, -0.006))
     floor = bpy.context.active_object
     floor.name = "Studio_Floor"
     fmat = bpy.data.materials.new("StudioFloorMat")
@@ -748,8 +800,8 @@ def _setup_studio_cycles(samples=48, res=(800, 600), backdrop_mode="museum"):
         _set_bsdf_input(fbsdf, ["Base Color"], (0.14, 0.16, 0.19, 1.0))
         _set_bsdf_input(fbsdf, ["Roughness"], 0.72)
     else:
-        _set_bsdf_input(fbsdf, ["Base Color"], (0.022, 0.026, 0.036, 1.0))
-        _set_bsdf_input(fbsdf, ["Roughness"], 0.44)
+        _set_bsdf_input(fbsdf, ["Base Color"], (0.024, 0.040, 0.066, 1.0))
+        _set_bsdf_input(fbsdf, ["Roughness"], 0.91)
     floor.data.materials.append(fmat)
 
     target = (0.0, 0.0, 0.31)
@@ -771,10 +823,14 @@ def _setup_studio_cycles(samples=48, res=(800, 600), backdrop_mode="museum"):
         add_area("Fill_Softbox", ( 0.70, -0.80, 0.55), target, 24.0, 1.0, (0.94, 0.96, 1.0))
         add_area("Rim_Softbox",  ( 0.25,  0.85, 0.80), target, 32.0, 0.8, (1.0, 0.95, 0.88))
     else:
-        # 5:1 dramatic museum softbox lighting for AgX Quality Gauntlet
-        add_area("Key_Softbox",  (-0.78, -0.82, 0.95), target, 55.0, 0.65, (1.0, 0.96, 0.90))
-        add_area("Fill_Softbox", ( 0.88, -0.62, 0.52), target, 12.0, 0.85, (0.78, 0.88, 1.0))
-        add_area("Rim_Softbox",  ( 0.35,  0.90, 0.92), target, 48.0, 0.55, (1.0, 0.87, 0.68))
+        # Warm key, cool bounced light and a grazing highlight for the bronze joints.
+        add_area("Key_Softbox",  (-0.66, -0.74, 0.84), target, 24.0, 0.59, (1.0, 0.802, 0.646))
+        add_area("Fill_Softbox", ( 0.74, -0.58, 0.48), target, 10.0, 0.69, (0.60, 0.78, 1.0))
+        add_area("Rim_Softbox",  ( 0.32,  0.63, 0.71), target, 20.0, 0.46, (0.68, 0.82, 1.0))
+
+        scene.view_settings.view_transform = "AgX"
+        scene.view_settings.look = "AgX - Medium High Contrast"
+        scene.view_settings.exposure = 0.06
 
     cam_data = bpy.data.cameras.new("StudioCam")
     cam_data.lens = 58.0
@@ -790,21 +846,46 @@ def _aim_camera(cam_obj, loc, target, lens=58.0):
     cam_obj.rotation_euler = (Vector(target) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
 
 
-def render_gauntlet_views(out_dir, letter, samples=40, view_res=(800, 600)):
-    """Render 4 Cycles Quality Gauntlet views (Hero 3/4, Front Palm, Opposite 3/4, Macro Detail)."""
-    os.makedirs(out_dir, exist_ok=True)
-    cam = _setup_studio_cycles(samples=samples, res=view_res, backdrop_mode="museum")
-    scene = bpy.context.scene
+def _frame_sculpture(camera, meshes, direction, aspect, fill):
+    """Fit the projected sculpture, including sideways and downward fingers."""
+    # A telecentric view avoids perspective differences between letters.
+    # Derive the footprint in image space so that the location of the wrist
+    # and the shape of the fingers, including their tips, determine the crop.
+    rotation = (-Vector(direction)).to_track_quat("-Z", "Y")
+    points = []
+    for obj in meshes:
+        to_camera = rotation.inverted().to_matrix().to_4x4() @ obj.matrix_world
+        points.extend(to_camera @ v.co for v in obj.data.vertices)
+    low = Vector(min(p[i] for p in points) for i in range(3))
+    high = Vector(max(p[i] for p in points) for i in range(3))
+    size = high - low
+    target = rotation @ ((low + high) / 2)
+    camera.data.type = "ORTHO"
+    camera.data.ortho_scale = max(size.x, size.y * aspect) / fill
+    camera.rotation_euler = rotation.to_euler()
+    camera.location = target + Vector(direction).normalized() * 1.2
 
+
+def render_gauntlet_views(out_dir, letter, samples=40, view_res=(800, 600)):
+    """Fit two views of the mounted hand and two wrist-to-fingertip studies."""
+    os.makedirs(out_dir, exist_ok=True)
+    scene = bpy.context.scene
+    wrist = bpy.data.objects["Wrist_Joint"]
+    hand = [obj for obj in wrist.children_recursive if obj.type == "MESH"]
+    model = [obj for obj in bpy.data.objects["Hand_Root"].children_recursive if obj.type == "MESH"]
+    cam = _setup_studio_cycles(samples=samples, res=view_res, backdrop_mode="museum")
+    bpy.context.view_layer.update()
+
+    # Leave clear space above the geometry for the contact sheet captions.
     views = [
-        ("hero_3q",     (-0.34, -0.78, 0.36), (0.0, 0.0, 0.26), 54.0, "HERO 3/4 (RADIAL)"),
-        ("front_palm",  ( 0.00, -0.84, 0.31), (0.0, 0.0, 0.26), 56.0, "FRONT PALM (0 DEG)"),
-        ("opposite_3q", ( 0.38, -0.74, 0.35), (0.0, 0.0, 0.26), 54.0, "OPPOSITE 3/4 (ULNAR)"),
-        ("macro_hand",  (-0.15, -0.56, 0.38), (0.0, 0.0, 0.34), 56.0, "MACRO HANDSHAPE DETAIL"),
+        ("hero_3q",     model, (-0.56, -0.84, 0.245), 0.82, "HERO 3/4 (RADIAL)"),
+        ("front_palm",  hand,  ( 0.00, -1.00, 0.073), 0.77, "FRONT PALM (0 DEG)"),
+        ("opposite_3q", model, ( 0.77, -0.64, 0.375), 0.82, "OPPOSITE 3/4 (ULNAR)"),
+        ("macro_hand",  hand,  (-0.36, -0.87, 0.590), 0.83, "MACRO HANDSHAPE DETAIL"),
     ]
     rendered = []
-    for tag, loc, target, lens, label in views:
-        _aim_camera(cam, loc, target, lens=lens)
+    for tag, meshes, direction, fill, label in views:
+        _frame_sculpture(cam, meshes, direction, view_res[0] / view_res[1], fill)
         path = os.path.join(out_dir, f"{letter}_{tag}.png")
         scene.render.filepath = path
         bpy.ops.render.render(write_still=True)

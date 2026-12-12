@@ -6,19 +6,21 @@
   <title>ASL Fingerspelling Atlas — Word Speller · Loopfunder Help Build</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <link rel="canonical" href="https://loopfunder.github.io/fingerspelling-asl/" />
-  <meta name="description" content="Type any word and watch a sculpted 3D hand spell it in ASL, letter by letter. Free CC0 poses built together on Loopfunder." />
+  <meta name="description" content="Preview 3D hand poses in the ASL Fingerspelling Atlas. These CC0 drafts are machine-checked and pending fluent Deaf signer review." />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Loopfunder" />
   <meta property="og:url" content="https://loopfunder.github.io/fingerspelling-asl/" />
   <meta property="og:title" content="ASL Fingerspelling Atlas — Word Speller" />
-  <meta property="og:description" content="Type any word and watch a sculpted 3D hand spell it in ASL, letter by letter. Free CC0 poses built together on Loopfunder." />
+  <meta property="og:description" content="Preview 3D hand poses in the ASL Fingerspelling Atlas. These CC0 drafts are machine-checked and pending fluent Deaf signer review." />
   <meta property="og:image" content="https://loopfunder.github.io/fingerspelling-asl/shots/world.jpg" />
+  <meta property="og:image:alt" content="ASL Fingerspelling Atlas. A curved ivory hand with bronze joints from the C draft by ~atlas-signer (CC0-1.0). MACHINE-CHECKED · PENDING FLUENT DEAF SIGNER REVIEW." />
   <meta property="og:image:width" content="1600" />
   <meta property="og:image:height" content="1000" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="ASL Fingerspelling Atlas — Word Speller" />
-  <meta name="twitter:description" content="Type any word and watch a sculpted 3D hand spell it in ASL, letter by letter. Free CC0 poses built together on Loopfunder." />
+  <meta name="twitter:description" content="Preview 3D hand poses in the ASL Fingerspelling Atlas. These CC0 drafts are machine-checked and pending fluent Deaf signer review." />
   <meta name="twitter:image" content="https://loopfunder.github.io/fingerspelling-asl/shots/world.jpg" />
+  <meta name="twitter:image:alt" content="ASL Fingerspelling Atlas. A curved ivory hand with bronze joints from the C draft by ~atlas-signer (CC0-1.0). MACHINE-CHECKED · PENDING FLUENT DEAF SIGNER REVIEW." />
   <style>
     :root {
       --bg: #0b0e15;
@@ -501,6 +503,29 @@
       padding: 5px 10px;
       border-radius: 8px;
     }
+    #motion-study:not([hidden]) {
+      position: absolute;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) 40px 74px;
+      gap: 12px;
+      align-items: center;
+      width: min(410px, 94%);
+      padding: 7px 8px 7px 16px;
+      border: 1px solid #38516a;
+      border-radius: 14px;
+      background: #0b121ef2;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+    }
+    #motion-study:not([hidden]) ~ :is(.word-tape, .hand-tag) { display: none; }
+    #motion-range { width: 100%; height: 36px; min-width: 0; accent-color: #ffc662; }
+    #motion-percent { color: #a1dce5; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+    #motion-play { padding: 8px; min-height: 42px; color: var(--gold); border-color: #7e6742; }
+    #motion-play[aria-pressed="true"] { background: var(--gold-soft); }
     .word-tape:empty { display: none; }
     .mobile-hand-hint {
       display: none;
@@ -605,6 +630,12 @@
         </div>
       </div>
 
+      <div id="motion-study" role="group" aria-label="Fingertip motion" hidden>
+        <label id="motion-label" for="motion-range">Trace</label>
+        <input type="range" id="motion-range" min="0" max="100" step="1" value="0" />
+        <span id="motion-percent" aria-hidden="true">0%</span>
+        <button type="button" class="secondary" id="motion-play" aria-pressed="false">Play</button>
+      </div>
       <div class="hand-tag" id="hand-tag">Right Hand · Drag to orbit · Scroll to zoom</div>
       <div class="word-tape" id="word-tape"></div>
       <div class="stage-progress" aria-hidden="true"><div class="stage-progress-fill" id="stage-progress-fill"></div></div>
@@ -802,6 +833,7 @@
       const info = data.letters[L];
       const btn = document.createElement('button');
       btn.className = 'letter-btn';
+      if (info.motion_path) btn.title = 'Inspect ' + L + ' and trace the fingertip motion';
       btn.innerHTML = `<strong>${escapeHtml(L)}</strong><span>${Math.round((info.fk_confidence || 0) * 100)}% FK</span>`;
       btn.addEventListener('click', () => {
         wordInput.value = L;

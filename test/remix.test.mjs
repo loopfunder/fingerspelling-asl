@@ -865,6 +865,8 @@ test('standalone build-speller-bundle.mjs includes AR Quick Look links and escap
     buildSpellerArtifacts({ standaloneOutDir: work });
     const standalone = readFileSync(join(work, 'speller.html'), 'utf8');
     assert.ok(standalone.includes('MACHINE-CHECKED · PENDING FLUENT DEAF SIGNER REVIEW'));
+    const relativeImport = standalone.split('\n').find(line => /^\s*import .* from ['"]\./.test(line));
+    assert.equal(relativeImport, undefined, 'standalone exports must inline every local scene module');
     assert.ok(standalone.includes('isHttp'));
     assert.ok(standalone.includes('rel="ar"'));
     assert.ok(standalone.includes('part.usdz'));
