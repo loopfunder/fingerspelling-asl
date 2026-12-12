@@ -283,9 +283,12 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
     const threeSrc = readFileSync(join(REPO_ROOT, 'vendor', 'three.mjs'), 'utf8');
     const spellerSrc = readFileSync(join(REPO_ROOT, 'src', 'speller.js'), 'utf8');
 
+    const backdropSrc = readFileSync(join(REPO_ROOT, 'src', 'backdrop.js'), 'utf8');
     const safeJson = JSON.stringify(bundleDoc).replace(/<\//g, '<\\/');
-    const spellerBody = spellerSrc
-      .replace(/import \* as THREE from '\.\.\/vendor\/three\.mjs';/, '')
+    // file:// cannot resolve a sibling scene module. Include both in the same scope.
+    const spellerBody = [backdropSrc, spellerSrc].join('\n')
+      .replace(/import \{ lightStage, softbox \} from '\.\/backdrop\.js';/, '')
+      .replace(/import \* as THREE from '\.\.\/vendor\/three\.mjs';/g, '')
       .replace(/export async function mountWordSpeller/, 'async function mountWordSpeller');
 
     const safeThreeB64 = Buffer.from(threeSrc, 'utf8').toString('base64');
@@ -344,6 +347,7 @@ export function buildSpellerArtifacts({ standaloneOutDir = null } = {}) {
       const info = data.letters[L];
       const btn = document.createElement('button');
       btn.className = 'letter-btn';
+      if (info.motion_path) btn.title = 'Inspect ' + L + ' and trace the fingertip motion';
       btn.innerHTML = '<strong>' + escapeHtml(L) + '</strong><span>' + Math.round((info.fk_confidence || 0) * 100) + '% FK</span>';
       btn.addEventListener('click', () => {
         wordInput.value = L;

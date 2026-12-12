@@ -411,6 +411,158 @@ async function parseEmbeddedGltf(gltfJson) {
   return { root, nodesByName };
 }
 
+// Single-letter practice uses the same positions as word playback. Attach
+// the guide outside the translating hand and inside the mirror transform.
+function createMotionStudy(pivot, nodesByName, applyPoseBlend, invalidate) {
+  const panel = document.getElementById('motion-study');
+  const slider = document.getElementById('motion-range');
+  const button = document.getElementById('motion-play');
+  const label = document.getElementById('motion-label');
+  const progress = document.getElementById('motion-percent');
+  const guide = new THREE.Group();
+  guide.name = 'Fingertip path';
+  guide.visible = false;
+  pivot.add(guide);
+
+  const stroke = new THREE.CylinderGeometry(1, 1, 1, 12);
+  const bead = new THREE.SphereGeometry(1, 18, 12);
+  const up = new THREE.Vector3(0, 1, 0);
+  const ink = (color, opacity) => new THREE.MeshBasicMaterial({
+    color, opacity, transparent: true, depthWrite: false, depthTest: false,
+    toneMapped: false, fog: false,
+  });
+  const shadow = ink(0x0d2234, 0.8);
+  const route = ink(0x9deaf0, 0.83);
+  const current = ink(0xffc662, 1);
+  const centre = ink(0xfff3d1, 1);
+  const legs = [];
+  let letter = null;
+  let points = null;
+  let playing = false;
+  let fraction = 0;
+
+  function add(geometry, material, order) {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.renderOrder = order;
+    guide.add(mesh);
+    return mesh;
+  }
+
+  const cursor = [add(bead, shadow, 4), add(bead, current, 5), add(bead, centre, 6)];
+  for (const [i, dot] of cursor.entries()) dot.scale.setScalar([.0048, .0038, .0018][i]);
+
+  function setPlaying(next) {
+    playing = next;
+    if (!button) return;
+    button.setAttribute('aria-pressed', String(next));
+    button.textContent = next ? 'Pause' : fraction >= 1 ? 'Replay' : 'Play';
+    button.setAttribute('aria-label', button.textContent + ' fingertip motion');
+  }
+
+  function move(next) {
+    fraction = Math.min(1, Math.max(0, next));
+    const offset = sampleMotionPath(points, fraction);
+    applyPoseBlend(letter, letter, 1, 0, offset);
+    for (const dot of cursor) dot.position.fromArray(offset);
+    for (let i = 0; i < points.length - 1; i++) {
+      const { line, start, delta } = legs[i];
+      const u = Math.max(0, Math.min(1, fraction * (points.length - 1) - i));
+      line.visible = u > 0;
+      legs[i].joint.material = u > 0 ? current : route;
+      line.position.copy(start).addScaledVector(delta, u / 2);
+      line.scale.y = delta.length() * u;
+    }
+    const percent = fraction >= 1 ? 100 : Math.min(99, Math.round(fraction * 100));
+    slider.value = String(percent);
+    slider.setAttribute('aria-valuetext', letter + ' ' + percent + '%');
+    progress.textContent = percent + '%';
+    if (fraction >= 1) setPlaying(false);
+    invalidate();
+  }
+
+  function show(key, path) {
+    if (!panel) return;
+    const finger = { J: 'pinky', Z: 'index' }[key];
+    const tip = nodesByName.get('Phalanx_R_' + finger + '_Dist')?.children[0];
+    if (!finger || !tip?.geometry || !path || path.length < 2) return;
+    letter = key;
+    points = path;
+    // The distal phalanx extends up local Y after Blender's Y-up export.
+    tip.geometry.computeBoundingBox();
+    guide.position.set(0, tip.geometry.boundingBox.max.y, 0);
+    pivot.worldToLocal(tip.localToWorld(guide.position));
+    for (const leg of legs) {
+      leg.joint.visible = false;
+      for (const part of leg.meshes) part.visible = false;
+    }
+    for (let i = 0; i < path.length - 1; i++) {
+      if (!legs[i]) {
+        const meshes = [add(stroke, shadow, 1), add(stroke, route, 2), add(stroke, current, 3)];
+        const joint = add(bead, route, 2);
+        joint.scale.setScalar(.00135);
+        legs.push({ meshes, line: meshes[2], joint, start: new THREE.Vector3(), delta: new THREE.Vector3() });
+      }
+      const { start, delta, meshes, joint } = legs[i];
+      start.fromArray(path[i]);
+      joint.position.copy(start);
+      joint.visible = true;
+      delta.fromArray(path[i + 1]).sub(start);
+      const direction = delta.clone().normalize();
+      for (const [j, part] of meshes.entries()) {
+        part.visible = true;
+        part.position.copy(start).addScaledVector(delta, .5);
+        part.quaternion.setFromUnitVectors(up, direction);
+        const radius = [.00185, .00108, .00124][j];
+        part.scale.set(radius, delta.length(), radius);
+      }
+    }
+    label.textContent = 'Trace ' + letter;
+    panel.hidden = false;
+    // The letter grid is below the canvas on narrow screens. Keep the
+    // fingertip and scrub control together when the user chooses J or Z.
+    if (window.matchMedia('(max-width: 920px)').matches) {
+      const stage = panel.closest('.stage-wrap');
+      const target = stage && stage.offsetHeight <= window.innerHeight ? stage : panel;
+      target.scrollIntoView({ block: 'nearest' });
+      if (document.activeElement?.matches(':focus-visible')) slider.focus({ preventScroll: true });
+    }
+    guide.visible = true;
+    move(0);
+    setPlaying(false);
+  }
+
+  function hide() {
+    if (panel) panel.hidden = true;
+    guide.visible = false;
+    letter = null;
+    setPlaying(false);
+  }
+
+  slider?.addEventListener('input', () => {
+    if (!letter) return;
+    move(slider.valueAsNumber / 100);
+    setPlaying(false);
+  });
+  button?.addEventListener('click', () => {
+    if (!letter) return;
+    if (fraction >= 1) move(0);
+    setPlaying(!playing);
+  });
+  return {
+    show, hide,
+    pause: () => setPlaying(false),
+    restore: () => { if (letter) move(fraction); },
+    advance(seconds) {
+      if (playing) move(fraction + seconds / 1.5);
+    },
+    drawWithoutGuide(draw) {
+      const visible = guide.visible;
+      guide.visible = false;
+      try { draw(); } finally { guide.visible = visible; }
+    },
+  };
+}
+
 export async function mountWordSpeller({ canvas, data, onStateChange, onFrame }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   // The drawing buffer is sized in device pixels by drawingBufferSize(); see resize().
@@ -515,6 +667,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
   }
 
   let needsRender = true;
+  const study = createMotionStudy(mirrorPivot, nodesByName, applyPoseBlend, () => { needsRender = true; });
 
   // Frame the hand itself (wrist to fingertips), not the plinth. Each pose's bounds are measured
   // once; the camera frames the union of the poses in the current word (plus the rest pose and
@@ -672,6 +825,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
     state.word = clean;
     state.tokens = tokens;
     state.unsupported = unsupported;
+    study.hide();
     state.mode = 'word';
     state.activeIndex = 0;
     state.elapsed = 0;
@@ -688,6 +842,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
 
   function holdSingleLetter(letter) {
     if (!availableSet.has(letter)) return;
+    study.hide();
     state.mode = 'single';
     state.tokens = [letter];
     state.word = letter;
@@ -698,6 +853,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
     state.phase = 'hold';
     setFrameGoal([letter]);
     applyPoseBlend(letter, letter, 1, 0);
+    study.show(letter, getMotionPath(letter));
     notify();
   }
 
@@ -710,7 +866,9 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
   }
 
   function setPlaying(val) {
+    if (!val) study.pause();
     if (state.mode === 'single' && val) {
+      study.hide();
       state.mode = 'word';
       state.elapsed = 0;
     }
@@ -733,6 +891,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
   // Play the current word once from its first letter (used while saving a clip).
   function restart() {
     if (!state.tokens.length) return;
+    study.hide();
     state.mode = 'word';
     state.elapsed = 0;
     state.activeIndex = 0;
@@ -780,7 +939,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
       getMotionPath,
     });
     applyPoseBlend(step.fromKey, step.toKey, step.alpha, step.bounceOffsetX, step.motionOffset);
-    renderer.render(scene, camera);
+    study.drawWithoutGuide(() => renderer.render(scene, camera));
     blitCanvasTo(ctx, x, y, w, h);
     needsRender = true;
     return step;
@@ -792,7 +951,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
     if (!availableSet.has(letter)) return false;
     const motion = getMotionPath(letter);
     applyPoseBlend(letter, letter, 1, 0, motion ? sampleMotionPath(motion, 1) : null);
-    renderer.render(scene, camera);
+    study.drawWithoutGuide(() => renderer.render(scene, camera));
     blitCanvasTo(ctx, x, y, w, h);
     needsRender = true;
     return true;
@@ -802,6 +961,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
   function restorePose() {
     if (state.mode === 'single' && state.activeLetter) {
       applyPoseBlend(state.activeLetter, state.activeLetter, 1, 0);
+      study.restore();
     } else if (state.tokens.length) {
       const step = evaluateWordTimeline(state.tokens, state.elapsed, {
         transitionSec: state.transitionSec,
@@ -847,6 +1007,7 @@ export async function mountWordSpeller({ canvas, data, onStateChange, onFrame })
     // Keep paused/hidden views off the GPU; controls request a fresh frame.
     if (document.hidden) return;
     easeFrame(dt);
+    study.advance(dt * state.speed);
     if (state.playing) needsRender = true;
     if (!needsRender) return;
 
