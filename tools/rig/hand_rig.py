@@ -756,6 +756,10 @@ def _setup_studio_cycles(samples=48, res=(800, 600), backdrop_mode="museum"):
     scene.cycles.device = "CPU"
     scene.cycles.samples = samples
     scene.cycles.use_denoising = True
+    if backdrop_mode == "museum":
+        scene.cycles.max_bounces = 5
+        scene.cycles.use_adaptive_sampling = True
+        scene.cycles.adaptive_threshold = 0.05
     scene.render.resolution_x = res[0]
     scene.render.resolution_y = res[1]
     scene.render.resolution_percentage = 100
@@ -781,11 +785,12 @@ def _setup_studio_cycles(samples=48, res=(800, 600), backdrop_mode="museum"):
             bg.inputs["Color"].default_value = (0.14, 0.16, 0.19, 1.0)
             bg.inputs["Strength"].default_value = 0.90
         else:
-            bg.inputs["Color"].default_value = (0.020, 0.024, 0.034, 1.0)
-            bg.inputs["Strength"].default_value = 0.55
+            bg.inputs["Color"].default_value = (0.18, 0.24, 0.34, 1.0)
+            bg.inputs["Strength"].default_value = 0.75
 
-    # Ground backdrop disc
-    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=1.8, depth=0.012, location=(0, 0, -0.006))
+    # Keep the same neutral calibration for the hand-landmark readback.
+    # The gallery needs a seamless sweep even at the low front view.
+    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=(1.8 if backdrop_mode == "readback_light" else 12.0), depth=0.012, location=(0, 0, -0.006))
     floor = bpy.context.active_object
     floor.name = "Studio_Floor"
     fmat = bpy.data.materials.new("StudioFloorMat")
@@ -795,8 +800,8 @@ def _setup_studio_cycles(samples=48, res=(800, 600), backdrop_mode="museum"):
         _set_bsdf_input(fbsdf, ["Base Color"], (0.14, 0.16, 0.19, 1.0))
         _set_bsdf_input(fbsdf, ["Roughness"], 0.72)
     else:
-        _set_bsdf_input(fbsdf, ["Base Color"], (0.022, 0.026, 0.036, 1.0))
-        _set_bsdf_input(fbsdf, ["Roughness"], 0.44)
+        _set_bsdf_input(fbsdf, ["Base Color"], (0.024, 0.040, 0.066, 1.0))
+        _set_bsdf_input(fbsdf, ["Roughness"], 0.91)
     floor.data.materials.append(fmat)
 
     target = (0.0, 0.0, 0.31)
@@ -818,10 +823,14 @@ def _setup_studio_cycles(samples=48, res=(800, 600), backdrop_mode="museum"):
         add_area("Fill_Softbox", ( 0.70, -0.80, 0.55), target, 24.0, 1.0, (0.94, 0.96, 1.0))
         add_area("Rim_Softbox",  ( 0.25,  0.85, 0.80), target, 32.0, 0.8, (1.0, 0.95, 0.88))
     else:
-        # 5:1 dramatic museum softbox lighting for AgX Quality Gauntlet
-        add_area("Key_Softbox",  (-0.78, -0.82, 0.95), target, 55.0, 0.65, (1.0, 0.96, 0.90))
-        add_area("Fill_Softbox", ( 0.88, -0.62, 0.52), target, 12.0, 0.85, (0.78, 0.88, 1.0))
-        add_area("Rim_Softbox",  ( 0.35,  0.90, 0.92), target, 48.0, 0.55, (1.0, 0.87, 0.68))
+        # Warm key, cool bounced light and a grazing highlight for the bronze joints.
+        add_area("Key_Softbox",  (-0.66, -0.74, 0.84), target, 24.0, 0.59, (1.0, 0.802, 0.646))
+        add_area("Fill_Softbox", ( 0.74, -0.58, 0.48), target, 10.0, 0.69, (0.60, 0.78, 1.0))
+        add_area("Rim_Softbox",  ( 0.32,  0.63, 0.71), target, 20.0, 0.46, (0.68, 0.82, 1.0))
+
+        scene.view_settings.view_transform = "AgX"
+        scene.view_settings.look = "AgX - Medium High Contrast"
+        scene.view_settings.exposure = 0.06
 
     cam_data = bpy.data.cameras.new("StudioCam")
     cam_data.lens = 58.0
@@ -837,21 +846,46 @@ def _aim_camera(cam_obj, loc, target, lens=58.0):
     cam_obj.rotation_euler = (Vector(target) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
 
 
-def render_gauntlet_views(out_dir, letter, samples=40, view_res=(800, 600)):
-    """Render 4 Cycles Quality Gauntlet views (Hero 3/4, Front Palm, Opposite 3/4, Macro Detail)."""
-    os.makedirs(out_dir, exist_ok=True)
-    cam = _setup_studio_cycles(samples=samples, res=view_res, backdrop_mode="museum")
-    scene = bpy.context.scene
+def _frame_sculpture(camera, meshes, direction, aspect, fill):
+    """Fit the projected sculpture, including sideways and downward fingers."""
+    # A telecentric view avoids perspective differences between letters.
+    # Derive the footprint in image space so that the location of the wrist
+    # and the shape of the fingers, including their tips, determine the crop.
+    rotation = (-Vector(direction)).to_track_quat("-Z", "Y")
+    points = []
+    for obj in meshes:
+        to_camera = rotation.inverted().to_matrix().to_4x4() @ obj.matrix_world
+        points.extend(to_camera @ v.co for v in obj.data.vertices)
+    low = Vector(min(p[i] for p in points) for i in range(3))
+    high = Vector(max(p[i] for p in points) for i in range(3))
+    size = high - low
+    target = rotation @ ((low + high) / 2)
+    camera.data.type = "ORTHO"
+    camera.data.ortho_scale = max(size.x, size.y * aspect) / fill
+    camera.rotation_euler = rotation.to_euler()
+    camera.location = target + Vector(direction).normalized() * 1.2
 
+
+def render_gauntlet_views(out_dir, letter, samples=40, view_res=(800, 600)):
+    """Fit two views of the mounted hand and two wrist-to-fingertip studies."""
+    os.makedirs(out_dir, exist_ok=True)
+    scene = bpy.context.scene
+    wrist = bpy.data.objects["Wrist_Joint"]
+    hand = [obj for obj in wrist.children_recursive if obj.type == "MESH"]
+    model = [obj for obj in bpy.data.objects["Hand_Root"].children_recursive if obj.type == "MESH"]
+    cam = _setup_studio_cycles(samples=samples, res=view_res, backdrop_mode="museum")
+    bpy.context.view_layer.update()
+
+    # Leave clear space above the geometry for the contact sheet captions.
     views = [
-        ("hero_3q",     (-0.34, -0.78, 0.36), (0.0, 0.0, 0.26), 54.0, "HERO 3/4 (RADIAL)"),
-        ("front_palm",  ( 0.00, -0.84, 0.31), (0.0, 0.0, 0.26), 56.0, "FRONT PALM (0 DEG)"),
-        ("opposite_3q", ( 0.38, -0.74, 0.35), (0.0, 0.0, 0.26), 54.0, "OPPOSITE 3/4 (ULNAR)"),
-        ("macro_hand",  (-0.15, -0.56, 0.38), (0.0, 0.0, 0.34), 56.0, "MACRO HANDSHAPE DETAIL"),
+        ("hero_3q",     model, (-0.56, -0.84, 0.245), 0.82, "HERO 3/4 (RADIAL)"),
+        ("front_palm",  hand,  ( 0.00, -1.00, 0.073), 0.77, "FRONT PALM (0 DEG)"),
+        ("opposite_3q", model, ( 0.77, -0.64, 0.375), 0.82, "OPPOSITE 3/4 (ULNAR)"),
+        ("macro_hand",  hand,  (-0.36, -0.87, 0.590), 0.83, "MACRO HANDSHAPE DETAIL"),
     ]
     rendered = []
-    for tag, loc, target, lens, label in views:
-        _aim_camera(cam, loc, target, lens=lens)
+    for tag, meshes, direction, fill, label in views:
+        _frame_sculpture(cam, meshes, direction, view_res[0] / view_res[1], fill)
         path = os.path.join(out_dir, f"{letter}_{tag}.png")
         scene.render.filepath = path
         bpy.ops.render.render(write_still=True)

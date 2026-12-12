@@ -45,7 +45,8 @@ def compose(raw_dir, letter, out_png, subtitle="MACHINE-CHECKED · PENDING FLUEN
     font_sub = load_font(15)
     font_lbl = load_font(15)
 
-    draw.text((gap + 8, 12), f"ASL FINGERSPELLING · LETTER {letter}", fill=(242, 236, 224), font=font_title)
+    kind = "DIGIT" if letter.isdecimal() else "LETTER"
+    draw.text((gap + 8, 12), f"ASL FINGERSPELLING · {kind} {letter}", fill=(242, 236, 224), font=font_title)
     draw.text((gap + 8, 40), subtitle, fill=(214, 176, 112), font=font_sub)
 
     positions = [
