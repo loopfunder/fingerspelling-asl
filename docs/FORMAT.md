@@ -4,12 +4,12 @@ Contributors to `fingerspelling-asl` submit **joint angles only** — never mesh
 
 ## Bundle Files (`max_bundle_files = 2`)
 
-Every submission for slot `<slot>` contains exactly two UTF-8 JSON files:
+Use exactly two UTF-8 JSON files in `poses/<slot>/`. Check a single pose with `node tools/desk-check/local.mjs a`, replacing `a` with its slot ID.
 
 1. `part.json` (<= 4 KiB)
 2. `pose.json` (<= 16 KiB)
 
-Total bundle cap: `24,576` bytes.
+The total bundle cap is 24,576 bytes. Both individual file limits still apply.
 
 ---
 
@@ -65,10 +65,10 @@ Explicit 22-DOF right-hand joint angles (in degrees) plus forearm and wrist orie
 - `fps`: strictly `24`.
 - `frame_count`: integer in `[36, 96]`.
 - `hold_range`: `[startFrame, endFrame]`, at least `12` interior frames.
-- `keyframes`: strictly ascending frames starting at `frame: 1` (`phase: "neutral"`) and ending at `frame: frame_count` (`phase: "neutral"`), with at least two `phase: "hold"` (or `"motion"` for `J`/`Z`) keyframes spanning `hold_range`.
+- Supply 4–24 `keyframes` in strictly ascending order starting at `frame: 1` (`phase: "neutral"`) and ending at `frame: frame_count` (`phase: "neutral"`), with at least two `phase: "hold"` (or `"motion"` for `J`/`Z`) keyframes spanning `hold_range`.
 - `motion_path`: `null` (or `[]`) for the 34 static letters/digits; required array of `>= 3` `[x, y, z]` trajectory points for dynamic letters `J` and `Z`.
 
 ### Automated Gates
-1. **Sandbox Gate (`tools/desk-check/pose-part.mjs`)**: strict JSON, CC0-1.0 + `attested_original: true`, anatomical limits, capsule finger-segment interpenetration check (`<= 4.5 mm` on keyframes and neutral→hold transition), deterministic 21-landmark FK + geometric classifier (`confidence >= 0.70`).
+1. **Sandbox Gate (`tools/desk-check/pose-part.mjs`)** — The checker verifies strict JSON, CC0-1.0, `attested_original: true` and anatomical limits. It checks finger interpenetration (at most 4.5 mm) at every integer frame and at subframe samples between consecutive keyframes. The 21-landmark classifier must identify the requested letter or digit with confidence of at least 0.70.
 2. **Rung 3 Rendered Read-Back**: trusted Blender build renders 3 camera views (`0°`, `+30°` radial, `-30°` ulnar), runs MediaPipe HandLandmarker, and aggregates camera votes through `aggregateJuryVotes`.
 3. **Human Endorsement (`reviews.json`)**: after merge, a fluent Deaf signer reviews each letter. Until endorsed in `reviews.json`, every letter displays `"machine-checked"` and the project MUST NOT be posted publicly.
