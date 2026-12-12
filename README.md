@@ -5,6 +5,8 @@
 > This repository contains the full 36-slot `pose-set` catalog (**A–Z, 0–9**).
 > Per project policy, **no fingerspelling content may be marked reviewed until a fluent Deaf signer reviews and signs off on each letter in `reviews.json`**.
 
+[**Reading a pose before playback**](docs/CRAFT.md) shows how a still and a moving hand work together.
+
 ## What Is Inside
 
 - **Pose-only contribution format (`poses/<slot>/pose.json` + `part.json`)**: Contributors submit explicit 22-DOF right-hand joint angles (`CC0-1.0`, `"attested_original": true`) across all 36 slots (`a–z`, `0–9`, with dynamic `motion_path` for `j` and `z`) — never meshes or Blender Python. Zero letter-named presets are exposed.
